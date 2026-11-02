@@ -1,11 +1,12 @@
 // Zusammenfassung direkt nach „Beenden“: Kennzahlen, Vergleich mit dem letzten
 // gleichen Training, Rekorde – und ein Bild zum Teilen.
 
-import { h, toast } from '../ui/dom.js';
+import { h } from '../ui/dom.js';
+import { shareCanvas, canvasFont as font, roundRect, clip, paintBackground } from '../ui/share.js';
 import { icon } from '../ui/icons.js';
 import { navigate } from '../router.js';
 import * as repo from '../repo.js';
-import { computeAllPRs, prLabel } from '../lib/calc.js';
+import { prLabel } from '../lib/calc.js';
 import { recentPRs } from '../lib/stats.js';
 import { workoutSummary } from '../lib/summary.js';
 import { fmtNum, fmtSet, fmtDate, fmtTime, fmtDuration, fmtDateShort, count } from '../lib/format.js';
@@ -17,7 +18,7 @@ export async function summaryView(id) {
   const w = await repo.getWorkout(id);
   if (!w) { navigate('/history', { replace: true }); return null; }
   const all = await repo.workouts();
-  const prInfo = computeAllPRs(all);
+  const prInfo = await repo.prInfo();
   const s = workoutSummary(w, all, prInfo, { ranges: (await repo.settings()).repRanges || {} });
   const prs = recentPRs([w], prInfo);
   const d = s.delta;
@@ -81,22 +82,8 @@ export async function summaryView(id) {
 
 // --- Bild zum Teilen ----------------------------------------------------------------------
 
-async function shareImage(w, s, prs) {
-  const c = renderShareCanvas(w, s, prs);
-  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-  const file = new File([blob], `training-${fmtDateShort(w.startedAt).replace(/\./g, '-')}.png`, { type: 'image/png' });
-  if (navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: w.name });
-    } catch (err) {
-      if (err?.name !== 'AbortError') toast('Teilen fehlgeschlagen');
-    }
-    return;
-  }
-  const url = URL.createObjectURL(file);
-  const a = h('a', { href: url, download: file.name });
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+function shareImage(w, s, prs) {
+  return shareCanvas(renderShareCanvas(w, s, prs), `training-${fmtDateShort(w.startedAt).replace(/\./g, '-')}.png`, w.name);
 }
 
 /** Zeichnet die Teilen-Grafik (1080 × 1350, Instagram-Format) auf ein Canvas. */
@@ -105,14 +92,7 @@ export function renderShareCanvas(w, s, prs) {
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
-  const font = (size, weight = 600) => `${weight} ${size}px -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif`;
-
-  // Hintergrund
-  const bg = g.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#16233d');
-  bg.addColorStop(1, '#0e1013');
-  g.fillStyle = bg;
-  g.fillRect(0, 0, W, H);
+  paintBackground(g, W, H);
 
   const P = 80;
   g.fillStyle = '#6aa8ff';
@@ -178,22 +158,3 @@ export function renderShareCanvas(w, s, prs) {
   g.fillText(foot, P, H - 70);
   return c;
 }
-
-function roundRect(g, x, y, w, h, r) {
-  g.beginPath();
-  g.moveTo(x + r, y);
-  g.arcTo(x + w, y, x + w, y + h, r);
-  g.arcTo(x + w, y + h, x, y + h, r);
-  g.arcTo(x, y + h, x, y, r);
-  g.arcTo(x, y, x + w, y, r);
-  g.closePath();
-}
-
-/** Text auf Breite kürzen (mit …). */
-function clip(g, text, max) {
-  if (g.measureText(text).width <= max) return text;
-  let t = text;
-  while (t.length > 1 && g.measureText(t + '…').width > max) t = t.slice(0, -1);
-  return t + '…';
-}
-

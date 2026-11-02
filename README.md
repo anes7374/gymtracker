@@ -25,7 +25,15 @@ Läuft komplett offline, ohne Account und ohne Server. Alle Daten bleiben auf de
   - **Kraftentwicklung**: Index über alle aktiven Übungen. Jede Übung zählt gleich viel und wird nur mit sich selbst
     verglichen; Push/Pull-Wechsel, neue Übungen und einzelne leichte Tage verfälschen ihn nicht.
   - **Trainings pro Woche** mit Wochenziel-Linie und **Wochen-Serie**.
-  - **Sätze pro Muskelgruppe und Woche** mit Richtwert 10–20.
+  - **Sätze pro Muskelgruppe und Woche** mit Richtwert 10–20, als Ø oder **Heatmap** (Muskelgruppe × Woche),
+    wahlweise mit Hilfsmuskeln (½ Satz, z. B. Trizeps beim Bankdrücken).
+  - **Ermüdungs-/Deload-Hinweis**, wenn mehrere Übungen gleichzeitig schwächer werden (auch auf der Startseite).
+- **Übungsdetail**: **Wiederholungs-Rekorde** (bestes Gewicht für 1–15 Wdh. plus Schätzung aus dem 1RM) und
+  **Trendlinie mit Prognose** („Trend +1 kg/Woche · 125 kg ca. am …“, nur bei klarem Aufwärtstrend).
+- **Analyse**: Kennzahl × Übung × Zeitraum; zwei Übungen in % seit Start vergleichen, zwei Zeiträume als Tabelle
+  gegenüberstellen, Rohdaten als Tabelle.
+- **Monatsbericht** (aus Fortschritt oder Kalender): Kennzahlen vs. Vormonat, Trainingstage, Fortschritt je Übung,
+  Sätze pro Muskelgruppe – als Bild zum Teilen, z. B. für den Coach.
   - **Übungen im Trend** (▲ besser / → gleich / ▼ schwächer) mit Mini-Verlauf.
   - Kennzahlen im Vergleich zum vorherigen Zeitraum und neueste Rekorde.
 - **Verlauf** als **Kalender** (Trainingstage, Rekordtage, Trainings pro Woche, Wischen zum Monatswechsel) oder Liste.
@@ -34,6 +42,9 @@ Läuft komplett offline, ohne Account und ohne Server. Alle Daten bleiben auf de
 - **Im Training**: Progressions-Vorschlag (Wdh.-Ziel je Übung, z. B. 8–12: alle Sätze oben -> nächstes Mal mehr Gewicht),
   Pausenzeit je Übung, ▲/▼-Vergleich mit dem gleichen Satz vom letzten Mal, Supersätze (abwechselnd, Pause nach der
   Runde), RPE je Satz, fertige Übungen klappen ein, Bildschirm bleibt an, Satz/Übung löschen mit „Rückgängig“.
+  **Daumenleiste** unten: aktuelle Übung, Satz und Werte plus großer ✓ – abhaken, ohne zu scrollen.
+  **Feste Notiz je Übung** (z. B. „Sitz Stufe 4“) erscheint bei jedem Training über der Übung.
+  **Reihenfolge per Ziehen** ändern (im Training und im Vorlagen-Editor).
 - **Nach dem Training**: Zusammenfassung mit Vergleich zum letzten gleichen Training und Bild zum Teilen.
   Vorlagen werden nur ergänzt (neue Übungen, mehr Sätze), nie verkleinert.
 - **Startseite**: „Als Nächstes“ aus der Rotation, Plateau-Hinweise, Hinweis wenn die App in Safari statt vom
@@ -61,8 +72,8 @@ app/                    ← das ist die App (wird 1:1 veröffentlicht)
   js/active.js          laufendes Training (übersteht App-Neustart)
   js/timer.js           Pausentimer
   js/pwa.js             Service Worker, Update-Hinweis, persist()
-  js/lib/               reine Logik (getestet): calc, stats, split, templates, body, summary, strong-csv, backup, format, exercises-data
-  js/ui/                DOM-Helfer, Icons, Sheets, Übungsauswahl, Diagramm
+  js/lib/               reine Logik (getestet): calc, stats, analysis, split, templates, body, summary, strong-csv, backup, format, exercises-data
+  js/ui/                DOM-Helfer, Icons, Sheets, Übungsauswahl, Diagramm, Ziehen & Sortieren, Teilen-Bilder, Hinweiskarten
   js/views/             Bildschirme
 tests/                  Tests (node --test)
 tools/                  build.mjs (Deploy), serve.mjs (lokal), make-icons.mjs
@@ -78,7 +89,9 @@ tools/                  build.mjs (Deploy), serve.mjs (lokal), make-icons.mjs
 | `workouts` | `{id, name, templateId, startedAt, endedAt, notes, exercises:[{exerciseId, notes, sets:[{weight, reps, type?}]}]}` |
 | `meta` | Einstellungen, laufendes Training, Pausentimer (`endsAt`), Datum des letzten Backups |
 
-1RM, PRs und Volumen werden nicht gespeichert, sondern immer aus den Sätzen berechnet.
+1RM, PRs und Volumen werden nicht gespeichert, sondern immer aus den Sätzen berechnet. Teure Auswertungen (Rekorde,
+Kraftindex, Ermüdung) werden im Speicher zwischengespeichert, bis sich die Trainings ändern – so bleibt die App auch
+mit vielen Jahren an Daten schnell.
 
 ### Updates
 

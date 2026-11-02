@@ -12,6 +12,7 @@ import { nextTemplate } from '../lib/templates.js';
 import { plateaus } from '../lib/stats.js';
 import { fmtNum, fmtRelativeDay, fmtClock, count } from '../lib/format.js';
 import { SAMPLE_TEMPLATES } from '../lib/exercises-data.js';
+import { fatigueCard } from '../ui/insights.js';
 
 // Läuft die App in Safari statt als Home-Bildschirm-App? (Getrennte Daten!)
 const IS_IOS = typeof navigator !== 'undefined' &&
@@ -91,6 +92,10 @@ export async function homeView() {
       h('span', { class: 'stat-value' }, `${week.count} / ${weeklyGoal}`, week.count >= weeklyGoal ? ' ✓' : ''),
       h('div', { class: 'meter small' }, h('div', { class: 'meter-fill' + (week.count >= weeklyGoal ? ' met' : ''), style: { width: Math.min(100, (week.count / weeklyGoal) * 100) + '%' } }))),
     h('div', { class: 'stat' }, h('span', { class: 'stat-label' }, 'Volumen diese Woche'), h('span', { class: 'stat-value' }, fmtNum(week.volume, 0) + ' kg'))));
+
+  // Ermüdung: mehrere Übungen gleichzeitig schwächer (ausblendbar für 2 Wochen)
+  const fatigue = await fatigueCard(workouts, { compact: true });
+  if (fatigue) body.append(fatigue);
 
   // Plateau-Hinweise (ausblendbar für 3 Wochen)
   const hidden = await repo.getMeta('plateauHidden', {});

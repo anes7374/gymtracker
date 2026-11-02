@@ -29,6 +29,8 @@ const PATHS = {
   chart: ['M4 4v16h16', 'M8 15l3.5-4 3 2.5L20 7'],
   flame: ['M12 3c.5 3.5 5 5.5 5 10.5a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5 .3 1.8 1.2 3 2.5 3.3C12 9.5 11 6 12 3z'],
   calendar: ['M4 6h16v14H4z', 'M4 10h16M8 3v4M16 3v4'],
+  grip: [{ dot: [9, 6] }, { dot: [15, 6] }, { dot: [9, 12] }, { dot: [15, 12] }, { dot: [9, 18] }, { dot: [15, 18] }],
+  pin: ['M12 17v4', 'M8 3h8l-1 6 3 3v2H6v-2l3-3z'],
 };
 
 export function icon(name, { size = 24, cls = '' } = {}) {

@@ -3,7 +3,8 @@
 import * as db from './db.js';
 import { BUILTIN_EXERCISES } from './lib/exercises-data.js';
 import { planBackupImport } from './lib/backup.js';
-import { setBodyweight } from './lib/calc.js';
+import { setBodyweight, computeAllPRs } from './lib/calc.js';
+import { strengthIndex } from './lib/stats.js';
 import { latestMeasure, annotateBodyweight } from './lib/body.js';
 import { uid } from './lib/uid.js';
 
@@ -17,6 +18,7 @@ export const DEFAULT_SETTINGS = {
   weightSteps: {},    // eigener Gewichtsschritt je Übung für +/− (sonst aus dem Verlauf)
   repRanges: {},      // Wiederholungsbereich je Übung, z. B. { id: [8, 12] }
   restByExercise: {}, // eigene Pausenzeit je Übung in Sekunden
+  exerciseNotes: {},  // feste Notiz je Übung (z. B. Sitzeinstellung)
   bodyweight: null,   // veraltet (vor Körpermaßen) – wird beim Start übernommen
 };
 
@@ -168,6 +170,26 @@ export async function workouts() {
   if (!woCache) woCache = (await db.getAll('workouts')).sort((a, b) => b.startedAt - a.startedAt);
   return woCache;
 }
+
+// --- Zwischengespeicherte Auswertungen ------------------------------------------
+// Teure Berechnungen über alle Trainings (Rekorde, Kraftindex) laufen nur einmal
+// je Datenstand. Jede Änderung erzeugt eine neue Trainingsliste (woCache) –
+// daran erkennt der Cache, dass neu gerechnet werden muss.
+const memo = new Map();
+
+export async function memoized(key, fn) {
+  const list = await workouts();
+  const hit = memo.get(key);
+  if (hit && hit.ref === list) return hit.value;
+  const value = fn(list);
+  memo.set(key, { ref: list, value });
+  return value;
+}
+
+/** Rekorde aller Trainings (computeAllPRs), zwischengespeichert. */
+export const prInfo = () => memoized('prs', computeAllPRs);
+/** Kraftindex über alle Übungen, zwischengespeichert. */
+export const strength = () => memoized('strength', strengthIndex);
 
 export async function getWorkout(id) {
   return (await workouts()).find((w) => w.id === id) || null;

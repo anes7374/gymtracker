@@ -239,3 +239,24 @@ export const SAMPLE_TEMPLATES = [
   { name: 'Beine', exercises: [['b-kniebeuge', 4], ['b-rdl-lh', 3], ['b-beinpresse', 3], ['b-beinbeuger-sitzend', 3], ['b-waden-stehend', 4]] },
   { name: 'Oberkörper', exercises: [['b-bankdruecken-lh', 3], ['b-rudern-kabel', 3], ['b-schulterdruecken-lh', 3], ['b-latziehen', 3], ['b-curls-kh', 2], ['b-trizepsdruecken', 2]] },
 ];
+
+// Hilfsmuskeln eingebauter Übungen (zählen halb bei „Sätze pro Muskelgruppe“,
+// wenn „Hilfsmuskeln mitzählen“ aktiv ist).
+const SECONDARY_RAW = {
+  Trizeps_Schultern: ['b-bankdruecken-lh', 'b-bankdruecken-kh', 'b-schraegbank-lh', 'b-schraegbank-kh', 'b-negativbank-lh',
+    'b-bankdruecken-mp', 'b-schraegbank-mp', 'b-brustpresse', 'b-liegestuetze', 'b-dips-brust'],
+  Bizeps: ['b-klimmzuege', 'b-klimmzuege-ug', 'b-klimmzuege-assist', 'b-latziehen', 'b-latziehen-eng', 'b-rudern-lh',
+    'b-rudern-kh', 'b-rudern-kabel', 'b-rudern-maschine', 'b-tbar-rudern'],
+  Trizeps: ['b-schulterdruecken-lh', 'b-schulterdruecken-kh', 'b-schulterdruecken-m', 'b-arnold-press'],
+  Rücken: ['b-face-pulls', 'b-reverse-butterfly', 'b-vorgeb-seitheben', 'b-aufrechtes-rudern'],
+  Brust: ['b-enges-bankdruecken', 'b-dips-trizeps', 'b-dips-assist'],
+  Gesäß: ['b-kniebeuge', 'b-frontkniebeuge', 'b-kniebeuge-mp', 'b-hackenschmidt', 'b-goblet-squat', 'b-beinpresse',
+    'b-ausfallschritte', 'b-bulgarian-split', 'b-hyperextensions'],
+  Beine_Gesäß: ['b-kreuzheben', 'b-kreuzheben-sumo'],
+  Gesäß_Rücken: ['b-rdl-lh', 'b-rdl-kh'],
+  Beine: ['b-hip-thrust-lh', 'b-hip-thrust-m'],
+};
+export const SECONDARY_MUSCLES = new Map();
+for (const [groups, ids] of Object.entries(SECONDARY_RAW)) {
+  for (const id of ids) SECONDARY_MUSCLES.set(id, groups.split('_'));
+}

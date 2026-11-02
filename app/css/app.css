@@ -956,3 +956,129 @@ button.record { text-align: left; }
 .cal-day.trained.type-2, .lg-dot.type-2 { background: #199e70; }
 .cal-day.trained.type-other, .lg-dot.type-other { background: var(--type-other); }
 .cal-day.trained { color: #fff; }
+
+/* ---------- Feste Notiz je Übung ---------- */
+.ex-pin {
+  display: flex; align-items: flex-start; gap: 6px; width: 100%; margin: 0; padding: 6px 10px;
+  border-radius: 10px; background: var(--surface-2); color: var(--text-2);
+  font-size: 14px; line-height: 1.35; text-align: left; overflow-wrap: anywhere;
+}
+.ex-pin .icon { flex: none; margin-top: 1px; color: var(--pr-text); }
+.ex-pin.card-pin { padding: 10px 12px; font-size: 15px; }
+.note-input { min-height: 64px; resize: vertical; }
+
+/* ---------- Daumenleiste im Training ---------- */
+.thumb-bar {
+  position: sticky; bottom: 8px; z-index: 4; margin-top: 4px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  padding: 8px 8px 8px 14px; border-radius: 18px; border: 1px solid var(--border);
+  background: var(--bar-bg); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .3);
+}
+.thumb-bar[hidden] { display: none; }
+.thumb-bar:has(.thumb-finish) { grid-template-columns: 1fr; padding: 8px; }
+.thumb-info { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-width: 0; min-height: 48px; text-align: left; }
+.thumb-ex { max-width: 100%; font-size: 13px; color: var(--text-3); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thumb-set { max-width: 100%; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.thumb-check {
+  width: 72px; height: 56px; border-radius: 14px; background: var(--success); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+}
+.thumb-check .icon { stroke-width: 3; }
+.thumb-check:active { transform: scale(.96); }
+
+/* ---------- Umsortieren per Ziehen ---------- */
+.sort-list { display: flex; flex-direction: column; }
+.sort-list.sorting { -webkit-user-select: none; user-select: none; }
+.sort-row {
+  position: relative; display: flex; align-items: center; gap: 10px; min-height: 58px;
+  padding: 6px 0 6px 4px; border-bottom: 1px solid var(--border); background: var(--surface);
+}
+.sort-row.dragging { z-index: 2; border-radius: 12px; border-bottom-color: transparent; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); background: var(--surface-2); }
+.sort-index { width: 22px; flex: none; text-align: center; color: var(--text-3); font-weight: 700; font-variant-numeric: tabular-nums; }
+.sort-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.sort-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drag-handle {
+  width: 48px; height: 48px; flex: none; display: flex; align-items: center; justify-content: center;
+  color: var(--text-3); touch-action: none; cursor: grab;
+}
+.sort-row.dragging .drag-handle { cursor: grabbing; color: var(--text); }
+
+/* ---------- Tabellen ---------- */
+.table-card { padding: 0; overflow: hidden; }
+.table-scroll { overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.data-table th {
+  padding: 8px 10px; text-align: right; font-size: 12px; font-weight: 700; color: var(--text-3);
+  border-bottom: 1px solid var(--border); white-space: nowrap;
+}
+.data-table td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.data-table th:first-child, .data-table td:first-child { text-align: left; }
+.data-table td:first-child { white-space: normal; overflow-wrap: anywhere; }
+.data-table tbody tr:last-child td { border-bottom: 0; }
+.data-table td.up { color: var(--success-text); font-weight: 700; }
+.data-table td.down { color: var(--danger-text); font-weight: 700; }
+.data-table th small { display: block; font-weight: 500; }
+.rep-table tbody tr { cursor: pointer; }
+.rep-table tbody tr:active td { background: var(--surface-2); }
+.rep-table tr.est-only td:nth-child(2) { color: var(--text-3); }
+.rep-table td.room { color: var(--accent-text); }
+.data-details summary { padding: 8px 0; font-weight: 600; color: var(--accent-text); cursor: pointer; }
+.data-details tbody tr { cursor: pointer; }
+
+/* ---------- Trend & Vergleichslinien ---------- */
+.chart-trend { stroke: var(--text-2); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.chart-trend-text { margin: 0; line-height: 1.5; }
+.trend-swatch { display: inline-block; width: 18px; margin-right: 6px; vertical-align: middle; border-top: 2px dashed var(--text-2); }
+.chart-line.series-b { stroke: #d95926; }
+.chart-dot.series-b { fill: #d95926; }
+.swatch { display: inline-block; width: 10px; height: 10px; flex: none; margin-right: 6px; border-radius: 3px; background: var(--chart); }
+.swatch.series-b { background: #d95926; }
+.tip-row { display: flex; align-items: center; gap: 2px; }
+.pick-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick-btn {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 40px; padding: 0 12px;
+  border-radius: 999px; background: var(--surface-2); font-weight: 650; font-size: 15px;
+}
+.pick-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-btn.b { padding-right: 2px; }
+.pick-main { display: inline-flex; align-items: center; min-height: 40px; min-width: 0; }
+.pick-btn.add { background: none; border: 1px dashed var(--border); color: var(--text-3); }
+.icon-btn.small { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
+
+/* ---------- Muskelgruppen-Heatmap ---------- */
+.mg-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.segmented.small .seg { min-height: 34px; font-size: 14px; padding: 0 10px; }
+.heat-wrap { display: flex; flex-direction: column; gap: 8px; }
+.heat-grid { display: grid; gap: 2px; align-items: center; touch-action: pan-y; }
+.heat-label { padding-right: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.heat-cell { display: block; height: 18px; border-radius: 3px; background: var(--surface-2); }
+.heat-cell.heat-1 { background: color-mix(in srgb, var(--chart) 14%, var(--surface-2)); }
+.heat-cell.heat-2 { background: color-mix(in srgb, var(--chart) 34%, var(--surface-2)); }
+.heat-cell.heat-3 { background: color-mix(in srgb, var(--chart) 56%, var(--surface-2)); }
+.heat-cell.heat-4 { background: color-mix(in srgb, var(--chart) 78%, var(--surface-2)); }
+.heat-cell.heat-5 { background: var(--chart); }
+.heat-cell.hot { outline: 2px solid var(--text); outline-offset: 1px; }
+.heat-x { font-size: 10px; color: var(--text-3); white-space: nowrap; overflow: visible; height: 14px; }
+.heat-info { margin: 0; min-height: 20px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.heat-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.heat-key { display: inline-flex; align-items: center; gap: 4px; }
+.heat-key .heat-cell { width: 14px; height: 14px; }
+
+/* ---------- Hinweise (Ermüdung) & Links ---------- */
+.link-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.card.hint.compact { gap: 10px; padding: 12px; font-size: 14px; text-align: left; align-items: flex-start; }
+.card.hint.compact .icon { flex: none; margin-top: 2px; }
+.insight-card { display: flex; flex-direction: column; gap: 8px; border-left: 4px solid #d95926; }
+.insight-card p { margin: 0; line-height: 1.45; }
+.insight-head { display: flex; align-items: center; gap: 8px; }
+.insight-icon, .card.hint.fatigue > .icon { color: #d95926; }
+.insight-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-variant-numeric: tabular-nums; }
+.insight-list .link { color: var(--accent-text); font-weight: 600; text-align: left; }
+
+/* ---------- Monatsbericht ---------- */
+.report-head { gap: 4px; }
+.report-title { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.report-title .page-title { margin: 0; }
+.cal-grid.report-cal { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.report-link { margin-top: -4px; }

@@ -20,6 +20,8 @@ import { splitView } from './views/split.js';
 import { summaryView } from './views/summary.js';
 import { bodyView } from './views/body.js';
 import { yearView } from './views/year.js';
+import { analyzeView } from './views/analyze.js';
+import { reportView } from './views/report.js';
 
 route(/^\/$/, homeView);
 route(/^\/workout$/, activeWorkoutView);
@@ -36,6 +38,8 @@ route(/^\/split$/, splitView);
 route(/^\/summary\/([\w-]+)$/, summaryView);
 route(/^\/body$/, bodyView);
 route(/^\/year\/(\d{4})$/, yearView);
+route(/^\/analyze$/, analyzeView);
+route(/^\/report\/(\d{4}-\d{2})$/, reportView);
 
 async function boot() {
   try {

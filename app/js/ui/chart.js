@@ -28,8 +28,10 @@ export function niceTicks(min, max, count = 4) {
 /**
  * Erzeugt ein Diagramm-Element. points: [{x: Zeitstempel, y: Wert}] (aufsteigend).
  * format(v): Text für Werte (Tooltip, Achse, Endwert).
+ * trend: { at(x) -> y, from } zeichnet eine gestrichelte Trendlinie ab `from`.
+ * name + others: [{ name, points, cls }] für mehrere Linien (Vergleich); der Tooltip zeigt dann alle.
  */
-export function lineChart(points, { format = String, axisFormat = format, label = '' } = {}) {
+export function lineChart(points, { format = String, axisFormat = format, label = '', trend = null, name = '', others = [] } = {}) {
   const wrap = h('div', { class: 'chart', role: 'img', 'aria-label': label });
   const tip = h('div', { class: 'chart-tip', hidden: true });
   wrap.append(tip);
@@ -53,11 +55,15 @@ export function lineChart(points, { format = String, axisFormat = format, label 
     const ih = HEIGHT - pad.top - pad.bottom;
     const root = s('svg', { viewBox: `0 0 ${W} ${HEIGHT}`, width: W, height: HEIGHT, class: 'chart-svg' });
 
-    const ys = points.map((p) => p.y);
+    const series = others.filter((o) => o.points.length);
+    const everything = [points, ...series.map((o) => o.points)].flat();
+    let x0 = Math.min(...everything.map((p) => p.x)), x1 = Math.max(...everything.map((p) => p.x));
+    if (x1 === x0) { x0 -= 86400000 * 3; x1 += 86400000 * 3; }
+    const tFrom = trend ? Math.max(x0, trend.from ?? x0) : null;
+    const ys = everything.map((p) => p.y);
+    if (trend) ys.push(trend.at(tFrom), trend.at(x1));
     const yTicks = niceTicks(Math.min(...ys), Math.max(...ys), 4);
     const y0 = yTicks[0], y1 = yTicks[yTicks.length - 1];
-    let x0 = points[0].x, x1 = points[points.length - 1].x;
-    if (x1 === x0) { x0 -= 86400000 * 3; x1 += 86400000 * 3; }
     const X = (x) => pad.left + ((x - x0) / (x1 - x0)) * iw;
     const Y = (y) => pad.top + ih - ((y - y0) / (y1 - y0)) * ih;
 
@@ -85,13 +91,28 @@ export function lineChart(points, { format = String, axisFormat = format, label 
       root.append(txt);
     }
 
+    // Weitere Linien (Vergleich) unter der Hauptlinie
+    const pathOf = (list) => list.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
+    const otherPts = series.map((o) => o.points.map((p) => [X(p.x), Y(p.y)]));
+    series.forEach((o, k) => {
+      const op = otherPts[k];
+      if (op.length > 1) root.append(s('path', { d: pathOf(op), class: 'chart-line ' + (o.cls || '') }));
+      const [ex, ey] = op[op.length - 1];
+      root.append(s('circle', { cx: ex, cy: ey, r: 4, class: 'chart-dot ' + (o.cls || '') }));
+    });
+
     // Fläche + Linie
     const pts = points.map((p) => [X(p.x), Y(p.y)]);
-    const linePath = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
+    const linePath = pathOf(pts);
     if (pts.length > 1) {
       const area = `${linePath}L${pts[pts.length - 1][0].toFixed(1)},${pad.top + ih}L${pts[0][0].toFixed(1)},${pad.top + ih}Z`;
-      root.append(s('path', { d: area, class: 'chart-area' }));
+      if (!series.length) root.append(s('path', { d: area, class: 'chart-area' }));
       root.append(s('path', { d: linePath, class: 'chart-line' }));
+    }
+
+    // Trendlinie (lineare Regression)
+    if (trend) {
+      root.append(s('line', { x1: X(tFrom), y1: Y(trend.at(tFrom)), x2: X(x1), y2: Y(trend.at(x1)), class: 'chart-trend' }));
     }
 
     // Punkte: bei wenigen Werten alle, sonst nur der letzte
@@ -123,7 +144,16 @@ export function lineChart(points, { format = String, axisFormat = format, label 
       cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
       hot.setAttribute('cx', cx); hot.setAttribute('cy', cy); hot.setAttribute('visibility', 'visible');
       tip.hidden = false;
-      tip.replaceChildren(h('strong', null, format(points[best].y)), h('span', null, fmtDateShort(points[best].x)));
+      if (series.length) {
+        // Je Linie der Wert, der zeitlich am nächsten liegt
+        const near = (list) => list.reduce((a, p) => (Math.abs(p.x - points[best].x) < Math.abs(a.x - points[best].x) ? p : a));
+        tip.replaceChildren(
+          h('span', { class: 'tip-row' }, h('i', { class: 'swatch' }), `${name}: `, h('strong', null, format(points[best].y))),
+          ...series.map((o) => h('span', { class: 'tip-row' }, h('i', { class: 'swatch ' + (o.cls || '') }), `${o.name}: `, h('strong', null, format(near(o.points).y)))),
+          h('span', null, fmtDateShort(points[best].x)));
+      } else {
+        tip.replaceChildren(h('strong', null, format(points[best].y)), h('span', null, fmtDateShort(points[best].x)));
+      }
       const tw = tip.offsetWidth;
       tip.style.left = Math.max(0, Math.min(W - tw, cx - tw / 2)) + 'px';
       tip.style.top = Math.max(0, cy - 58) + 'px';

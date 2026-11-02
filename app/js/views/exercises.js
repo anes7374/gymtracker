@@ -5,11 +5,12 @@ import { icon } from '../ui/icons.js';
 import { actionSheet, confirmDialog, alertDialog } from '../ui/sheets.js';
 import { pickExercises, exerciseForm } from '../ui/picker.js';
 import { lineChart } from '../ui/chart.js';
-import { exerciseSettingsSheet, assignCategoriesSheet, uncategorizedExercises } from '../ui/exercise-settings.js';
+import { exerciseSettingsSheet, assignCategoriesSheet, uncategorizedExercises, exerciseNote } from '../ui/exercise-settings.js';
 import { navigate, back, refresh } from '../router.js';
 import * as repo from '../repo.js';
 import { CATEGORIES } from '../lib/exercises-data.js';
 import { exerciseHistory, personalRecords, progressSeries, SERIES, isCountable } from '../lib/calc.js';
+import { repRecords, linearTrend, forecast, nextMilestone } from '../lib/analysis.js';
 import { fmtNum, fmtSet, fmtDate, fmtDateShort, fmtRelativeDay, normalizeSearch, count } from '../lib/format.js';
 
 // Filter bleiben beim Zurückkehren erhalten
@@ -111,6 +112,12 @@ export async function exerciseDetailView(id) {
       h('span', { class: 'muted' }, ex.category + (ex.custom ? ' · eigene Übung' : '') +
         (ex.bodyweight ? ' · Körpergewicht' : '') + (assisted ? ' · unterstützt (Minusgewicht)' : ''))));
 
+  const note = exerciseNote(id);
+  if (note) {
+    body.append(h('button', { class: 'ex-pin card-pin', 'aria-label': 'Feste Notiz bearbeiten', onclick: async () => { await exerciseSettingsSheet(id); refresh(); } },
+      icon('pin', { size: 16 }), h('span', null, note)));
+  }
+
   if (assisted && !bodyweight) {
     body.append(h('button', { class: 'card hint', onclick: () => navigate('/settings') },
       icon('sliders'),
@@ -139,6 +146,9 @@ export async function exerciseDetailView(id) {
     if (rec.reps) tiles.push(recordTile('Meiste Wiederholungen', rec.reps, (r) => `${r.value} Wdh.`, () => (assisted ? 'ganz ohne Hilfe' : 'ohne Zusatzgewicht')));
     body.append(h('h2', { class: 'section-title' }, 'Persönliche Rekorde'), h('div', { class: 'record-grid' }, tiles));
 
+    // Wiederholungs-Rekorde: bestes Gewicht je Wiederholungszahl + Schätzung
+    if (hasWeight && !assisted) body.append(...repRecordSection(workouts, id));
+
     // Diagramm
     const metrics = assisted
       ? ['weight', ...(rec.e1rm ? ['e1rm', 'volume'] : [])]
@@ -150,6 +160,7 @@ export async function exerciseDetailView(id) {
     const ranges = h('div', { class: 'chips compact' });
     const chartBox = h('div', { class: 'chart-box' });
     const delta = h('p', { class: 'chart-delta muted small' });
+    const trendLine = h('p', { class: 'chart-trend-text small' });
 
     const renderChart = () => {
       clear(seg); clear(ranges); clear(chartBox);
@@ -174,13 +185,17 @@ export async function exerciseDetailView(id) {
       if (!pts.length) {
         chartBox.append(h('div', { class: 'empty small' }, h('p', null, 'Keine Daten in diesem Zeitraum.')));
         delta.textContent = '';
+        trendLine.replaceChildren();
         return;
       }
+      const tr = trendInfo(pts, chartState.metric, { assisted, unit });
       chartBox.append(h('div', { class: 'chart-title' }, meta.label), lineChart(pts, {
         format: fmt,
         axisFormat: (v) => (v >= 10000 ? fmtNum(v / 1000, 1) + 'k' : fmtNum(v, 1)),
         label: `${meta.label}: ${pts.length} Trainings, aktuell ${fmt(pts[pts.length - 1].y)}`,
+        trend: tr.line,
       }));
+      trendLine.replaceChildren(...tr.text);
       if (pts.length > 1) {
         const d = pts[pts.length - 1].y - pts[0].y;
         const pct = pts[0].y ? (d / Math.abs(pts[0].y)) * 100 : 0;
@@ -191,7 +206,7 @@ export async function exerciseDetailView(id) {
     };
     renderChart();
     body.append(h('h2', { class: 'section-title' }, 'Fortschritt'),
-      h('div', { class: 'card chart-card' }, seg, ranges, chartBox, delta));
+      h('div', { class: 'card chart-card' }, seg, ranges, chartBox, delta, trendLine));
 
     // Verlauf (zugleich Tabellenansicht der Diagrammdaten)
     body.append(h('h2', { class: 'section-title' }, `Verlauf (${hist.length})`));
@@ -220,6 +235,55 @@ export async function exerciseDetailView(id) {
   const actions = [h('button', { class: 'icon-btn', 'aria-label': 'Übungsmenü', onclick: () => exerciseMenu(ex) }, icon('more'))];
 
   return { title: ex.name, back: '/exercises', tab: 'exercises', actions, body };
+}
+
+const TREND_WINDOW = 91 * 86400000; // Trend aus den letzten 13 Wochen des Zeitraums
+
+/**
+ * Trendlinie + Text unter dem Diagramm. Prognose („X kg ca. am …“) nur für
+ * 1RM und Gewicht und nur bei klarem Aufwärtstrend.
+ */
+function trendInfo(pts, metric, { assisted, unit }) {
+  const last = pts[pts.length - 1];
+  const recent = pts.filter((p) => p.x >= last.x - TREND_WINDOW);
+  const t = recent.length >= 4 ? linearTrend(recent) : null;
+  if (!t) return { line: null, text: recent.length < 4 ? [h('span', { class: 'muted' }, 'Trend ab 4 Trainings in den letzten 13 Wochen.')] : [] };
+  const perWeek = t.slope * 7 * 86400000;
+  const d = metric === 'volume' ? 0 : metric === 'reps' ? 1 : 2;
+  const rate = `${perWeek >= 0 ? '+' : '−'}${fmtNum(Math.abs(perWeek), d)} ${unit}/Woche`;
+  const fit = t.r2 >= 0.6 ? 'deutlich' : t.r2 >= 0.3 ? 'erkennbar' : 'schwankend';
+  const text = [h('span', { class: 'trend-swatch', 'aria-hidden': 'true' }), h('strong', null, `Trend ${rate}`),
+    h('span', { class: 'muted' }, ` · ${fit} (R² ${fmtNum(t.r2, 2)}, ${recent.length} Trainings)`)];
+  if ((metric === 'e1rm' || metric === 'weight') && !assisted) {
+    // Nächste runde Marke über dem Bestwert bzw. dem heutigen Trendwert
+    const target = nextMilestone(Math.max(last.y, t.at(Date.now())));
+    const f = forecast(recent, target, { now: Date.now() });
+    if (f) text.push(h('br'), h('span', null, 'Bei diesem Tempo: ', h('strong', null, `${fmtNum(target)} kg ca. ${fmtDate(f.date)}`)));
+    else if (perWeek <= 0) text.push(h('br'), h('span', { class: 'muted' }, 'Kein Aufwärtstrend – vielleicht Zeit für einen neuen Reiz?'));
+  }
+  return { line: { at: t.at, from: recent[0].x }, text };
+}
+
+function repRecordSection(workouts, id) {
+  const rows = repRecords(workouts, id, 15);
+  const shown = rows.filter((r) => r.reps <= 12 || r.weight != null);
+  const table = h('table', { class: 'data-table rep-table' },
+    h('thead', null, h('tr', null,
+      h('th', null, 'Wdh.'), h('th', null, 'Bestes Gewicht'), h('th', null, 'Datum'), h('th', { title: 'Aus deinem besten 1RM geschätzt (Epley)' }, 'Schätzung'))),
+    h('tbody', null, shown.map((r) => {
+      // Mehr als 2,5 kg Luft zwischen Schätzung und echtem Bestwert = Potenzial
+      const room = r.weight != null && r.estimate != null && r.estimate - r.weight >= 2.5;
+      return h('tr', { class: r.weight == null ? 'est-only' : '', onclick: r.workoutId ? () => navigate('/history/' + r.workoutId) : null },
+        h('td', null, String(r.reps)),
+        h('td', null, r.weight != null ? h('strong', null, `${fmtNum(r.weight)} kg`) : '–'),
+        h('td', { class: 'muted' }, r.date ? fmtDateShort(r.date) : ''),
+        h('td', { class: 'muted' + (room ? ' room' : '') }, r.estimate ? `≈ ${fmtNum(Math.round(r.estimate * 2) / 2)} kg${room ? ' ↑' : ''}` : '–'));
+    })));
+  return [
+    h('h2', { class: 'section-title' }, 'Wiederholungs-Rekorde'),
+    h('div', { class: 'card table-card' }, table,
+      h('p', { class: 'muted small pad' }, 'Bestes Gewicht für mindestens so viele Wiederholungen. „Schätzung“ = aus deinem besten 1RM berechnet; ↑ = da ist vermutlich noch mehr drin. Zeile antippen = Training öffnen.')),
+  ];
 }
 
 function recordTile(label, record, fmtValue, fmtSub) {
@@ -259,7 +323,7 @@ async function exerciseMenu(ex) {
   const choice = await actionSheet({
     title: ex.name,
     items: [
-      { label: 'Ziel, Pause & Gewichtsschritt', value: 'settings', icon: 'sliders' },
+      { label: 'Ziel, Pause, Schritt & feste Notiz', value: 'settings', icon: 'sliders' },
       ...(ex.custom
         ? [
           { label: 'Bearbeiten', value: 'edit', icon: 'edit' },
@@ -271,6 +335,7 @@ async function exerciseMenu(ex) {
   });
   if (choice === 'settings') {
     await exerciseSettingsSheet(ex.id);
+    refresh();
   } else if (choice === 'edit') {
     if (await exerciseForm(ex)) { toast('Übung gespeichert'); refresh(); }
   } else if (choice === 'merge') {

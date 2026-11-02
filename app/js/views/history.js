@@ -6,7 +6,7 @@ import { confirmDialog, promptDialog } from '../ui/sheets.js';
 import { navigate, back } from '../router.js';
 import * as repo from '../repo.js';
 import { startWorkout } from './home.js';
-import { computeAllPRs, sessionStats, workoutVolume, workoutSetCount, setMetrics, prLabel } from '../lib/calc.js';
+import { sessionStats, workoutVolume, workoutSetCount, setMetrics, prLabel } from '../lib/calc.js';
 import { monthGrid, workoutsByDay, countsByWeek, dayKey, startOfWeek, periodSummary, workoutTypeColors } from '../lib/stats.js';
 import { fmtDate, fmtTime, fmtDuration, fmtMonth, fmtNum, fmtSet, count } from '../lib/format.js';
 
@@ -19,7 +19,7 @@ const fromKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new 
 
 export async function historyView() {
   const workouts = await repo.workouts();
-  const prs = computeAllPRs(workouts);
+  const prs = await repo.prInfo();
   const { weeklyGoal } = await repo.settings();
   const templates = await repo.templates();
   const body = h('div', { class: 'page' });
@@ -183,6 +183,10 @@ function calendarView(workouts, prs, goal, templates) {
         mini('Zeit', sum.duration ? `${fmtNum(sum.duration / 3600000, 1)} h` : '–'),
         mini('Volumen', sum.volume >= 1000 ? `${fmtNum(sum.volume / 1000, 1)} t` : `${fmtNum(sum.volume, 0)} kg`),
         mini('Rekorde', fmtNum(sum.prs, 0))),
+      sum.count ? h('button', {
+        class: 'btn ghost block report-link',
+        onclick: () => navigate(`/report/${new Date(first).getFullYear()}-${String(new Date(first).getMonth() + 1).padStart(2, '0')}`),
+      }, icon('chart', { size: 20 }), 'Monatsbericht ansehen & teilen') : null,
       h('h2', { class: 'month-head' }, sel ? fmtDate(fromKey(sel)) : `Trainings im ${monthName.split(' ')[0]}`),
       ...(shown.length
         ? shown.map((w) => workoutCard(w, prs.get(w.id)?.count || 0))
@@ -219,7 +223,7 @@ function workoutCard(w, prCount) {
 export async function workoutDetailView(id) {
   const w = await repo.getWorkout(id);
   if (!w) { navigate('/history', { replace: true }); return null; }
-  const prInfo = computeAllPRs(await repo.workouts()).get(w.id) || { count: 0, byExercise: [] };
+  const prInfo = (await repo.prInfo()).get(w.id) || { count: 0, byExercise: [] };
 
   const body = h('div', { class: 'page' });
   body.append(h('div', { class: 'card detail-head' },

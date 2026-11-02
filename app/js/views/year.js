@@ -4,7 +4,6 @@ import { h } from '../ui/dom.js';
 import { barChart } from '../ui/chart.js';
 import { navigate } from '../router.js';
 import * as repo from '../repo.js';
-import { computeAllPRs } from '../lib/calc.js';
 import { yearInReview } from '../lib/stats.js';
 import { fmtNum, fmtDateShort, count } from '../lib/format.js';
 
@@ -21,7 +20,7 @@ export async function yearView(yearStr) {
   const workouts = await repo.workouts();
   const { weeklyGoal } = await repo.settings();
   const years = yearsWithData(workouts);
-  const r = yearInReview(workouts, year, { prInfo: computeAllPRs(workouts), goal: weeklyGoal });
+  const r = yearInReview(workouts, year, { prInfo: await repo.prInfo(), goal: weeklyGoal });
   const body = h('div', { class: 'page year' });
 
   if (years.length > 1) {

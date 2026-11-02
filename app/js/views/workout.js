@@ -4,7 +4,8 @@ import { h, clear, toast, selectOnFocus } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { actionSheet, confirmDialog } from '../ui/sheets.js';
 import { pickExercises } from '../ui/picker.js';
-import { exerciseSettingsSheet, restFor } from '../ui/exercise-settings.js';
+import { exerciseSettingsSheet, restFor, exerciseNote } from '../ui/exercise-settings.js';
+import { reorderSheet } from '../ui/sortable.js';
 import { navigate, back } from '../router.js';
 import * as repo from '../repo.js';
 import * as active from '../active.js';
@@ -109,6 +110,28 @@ async function editorView(w, mode, { isNew = false } = {}) {
   // Training; nach dem Abhaken springt er zum nächsten offenen Satz.
   const cardApis = new Map(); // entry -> Steuerung der (aktuellen) Karte
   let current = null;         // { entry, idx }
+  // Daumenleiste unten (nur live): aktueller Satz + großer Haken
+  const thumb = isActive ? h('div', { class: 'thumb-bar', hidden: true }) : null;
+
+  function updateThumb() {
+    if (!thumb) return;
+    const api = current && cardApis.get(current.entry);
+    const st = api?.status?.(current.idx);
+    if (!st) {
+      const { done } = countSets();
+      thumb.hidden = !done;
+      clear(thumb).append(h('button', { class: 'btn primary block thumb-finish', onclick: finish },
+        icon('check'), 'Alle Sätze erledigt – Beenden'));
+      return;
+    }
+    const idx = current.idx;
+    thumb.hidden = false;
+    clear(thumb).append(
+      h('button', { class: 'thumb-info', 'aria-label': 'Zum aktuellen Satz scrollen', onclick: () => api.reveal(idx) },
+        h('span', { class: 'thumb-ex' }, repo.exerciseName(current.entry.exerciseId)),
+        h('span', { class: 'thumb-set' }, h('span', { class: 'muted' }, st.label + ' · '), h('strong', null, st.values))),
+      h('button', { class: 'thumb-check', 'aria-label': 'Satz abhaken', onclick: () => api.toggle(idx) }, icon('check', { size: 30 })));
+  }
 
   function activate(entry, idx) {
     if (current && current.entry !== entry) cardApis.get(current.entry)?.deactivate();
@@ -117,6 +140,7 @@ async function editorView(w, mode, { isNew = false } = {}) {
     if (!api || idx < 0) { current = null; return; }
     current = { entry, idx };
     api.activate(idx);
+    updateThumb();
   }
 
   /** Nächster offener Satz ab Übung `start` (Index), sonst in den folgenden Übungen. */
@@ -129,6 +153,7 @@ async function editorView(w, mode, { isNew = false } = {}) {
     }
     if (current) cardApis.get(current.entry)?.deactivate();
     current = null;
+    updateThumb();
   }
   const advanceFrom = (entry) => advanceFromIndex(Math.max(0, w.exercises.indexOf(entry)));
 
@@ -170,6 +195,7 @@ async function editorView(w, mode, { isNew = false } = {}) {
     }
     if (keep && w.exercises.includes(keep.entry) && keep.idx < keep.entry.sets.length) activate(keep.entry, keep.idx);
     else if (isActive && w.exercises.length) advanceFrom(w.exercises[0]);
+    updateThumb();
   }
 
   /** Gewichtsschritt einer Übung: eigene Einstellung, sonst aus dem Verlauf gelernt. */
@@ -295,6 +321,19 @@ async function editorView(w, mode, { isNew = false } = {}) {
       },
       refreshStepper,
       rerender,
+      status(i) {
+        const s = entry.sets[i];
+        if (!s) return null;
+        const ph = placeholders()[i];
+        const weight = s.weight ?? ph.weight;
+        const reps = s.reps ?? ph.reps;
+        const work = entry.sets.filter((x) => x.type !== 'warmup');
+        const label = s.type === 'warmup' ? 'Aufwärmsatz' : `Satz ${work.indexOf(s) + 1} von ${work.length}`;
+        const values = reps == null && weight == null ? 'Werte eintragen' : fmtSet({ weight, reps: reps ?? undefined });
+        return { label, values };
+      },
+      toggle: (i) => toggleDone(i),
+      reveal: (i) => rows[i]?.row.scrollIntoView({ behavior: 'smooth', block: 'center' }),
     });
 
     // Kopf
@@ -312,6 +351,13 @@ async function editorView(w, mode, { isNew = false } = {}) {
       isActive ? h('button', { class: 'mini-chip' + (settings.restByExercise?.[entry.exerciseId] ? ' set' : ''), onclick: () => openSettings(entry) },
         icon('timer', { size: 14 }), fmtClock(restFor(entry.exerciseId, settings))) : null,
       groupLetter ? h('span', { class: 'mini-chip superset-chip' }, `Supersatz ${groupLetter}`) : null));
+
+    // Feste Notiz der Übung (z. B. Sitzeinstellung) – bleibt über alle Trainings
+    const fixedNote = exerciseNote(entry.exerciseId, settings);
+    if (fixedNote) {
+      card.append(h('button', { class: 'ex-pin', 'aria-label': 'Feste Notiz bearbeiten', onclick: () => openSettings(entry) },
+        icon('pin', { size: 16 }), h('span', null, fixedNote)));
+    }
 
     // Letztes Mal
     if (last) {
@@ -426,6 +472,7 @@ async function editorView(w, mode, { isNew = false } = {}) {
       });
       prLine.hidden = !found.length;
       prLine.replaceChildren(icon('trophy', { size: 18 }), h('span', null, 'Neuer Rekord: ' + found.join(' · ')));
+      if (current?.entry === entry) updateThumb();
       return { prs, ph };
     }
 
@@ -536,11 +583,12 @@ async function editorView(w, mode, { isNew = false } = {}) {
       items: [
         idx > 0 ? { label: 'Nach oben', value: 'up', icon: 'up' } : null,
         idx < w.exercises.length - 1 ? { label: 'Nach unten', value: 'down', icon: 'down' } : null,
-        { label: 'Ziel, Pause & Gewichtsschritt', value: 'settings', icon: 'sliders' },
+        { label: 'Ziel, Pause, Schritt & feste Notiz', value: 'settings', icon: 'sliders' },
+        w.exercises.length > 1 ? { label: 'Reihenfolge ändern (ziehen)', value: 'reorder', icon: 'grip' } : null,
         next && (!entry.group || next.group !== entry.group)
           ? { label: `Supersatz mit „${repo.exerciseName(next.exerciseId)}“`, value: 'superset', icon: 'copy' } : null,
         entry.group ? { label: 'Supersatz auflösen', value: 'unlink', icon: 'close' } : null,
-        { label: entry.notes ? 'Notiz bearbeiten' : 'Notiz hinzufügen', value: 'note', icon: 'note' },
+        { label: entry.notes ? 'Notiz für heute bearbeiten' : 'Notiz nur für heute', value: 'note', icon: 'note' },
         { label: 'Übung ersetzen', value: 'replace', icon: 'restart' },
         isActive ? { label: 'Fortschritt ansehen', value: 'progress', icon: 'chart' } : null,
         { label: 'Übung entfernen', value: 'remove', icon: 'trash', danger: true },
@@ -553,6 +601,8 @@ async function editorView(w, mode, { isNew = false } = {}) {
       changed(); renderAll();
     } else if (choice === 'settings') {
       await openSettings(entry);
+    } else if (choice === 'reorder') {
+      await reorderExercises();
     } else if (choice === 'superset') {
       // Beide (bzw. die ganze Gruppe der nächsten Übung) in eine Gruppe
       const g = entry.group || next.group || uid();
@@ -594,6 +644,22 @@ async function editorView(w, mode, { isNew = false } = {}) {
         },
       });
     }
+  }
+
+  async function reorderExercises() {
+    const letters = new Map();
+    for (const e of w.exercises) if (e.group && !letters.has(e.group)) letters.set(e.group, String.fromCharCode(65 + letters.size));
+    const order = await reorderSheet({
+      items: w.exercises.map((e) => {
+        const done = e.sets.filter((s) => s.done).length;
+        return { label: repo.exerciseName(e.exerciseId), sub: `${done}/${e.sets.length} Sätze`, tag: letters.get(e.group) };
+      }),
+    });
+    if (!order) return;
+    const before = w.exercises.slice();
+    w.exercises.splice(0, w.exercises.length, ...order.map((i) => before[i]));
+    fixGroups(w.exercises);
+    changed(); renderAll();
   }
 
   async function addExercises() {
@@ -726,6 +792,7 @@ async function editorView(w, mode, { isNew = false } = {}) {
     list,
     h('button', { class: 'btn secondary block big', onclick: addExercises }, icon('plus'), 'Übung hinzufügen'),
     isActive ? h('button', { class: 'btn danger-text block', onclick: () => discard() }, 'Training verwerfen') : null,
+    thumb,
   );
   requestAnimationFrame(() => autoGrow(notesIn));
 

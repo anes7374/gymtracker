@@ -12,13 +12,16 @@ import { lineChart, barChart, sparkline } from '../ui/chart.js';
 import { navigate, refresh } from '../router.js';
 import { assignCategoriesSheet } from '../ui/exercise-settings.js';
 import { measureSeries, latestMeasure } from '../lib/body.js';
+import { muscleSetsByWeek } from '../lib/analysis.js';
+import { SECONDARY_MUSCLES } from '../lib/exercises-data.js';
+import { fatigueCard } from '../ui/insights.js';
 import * as repo from '../repo.js';
-import { computeAllPRs, setMetrics } from '../lib/calc.js';
+import { setMetrics } from '../lib/calc.js';
 import {
-  periodSummary, weeklySeries, weekStreak, strengthIndex, indexChangeSince, exerciseTrends, muscleGroupSets,
+  periodSummary, weeklySeries, weekStreak, indexChangeSince, exerciseTrends, muscleGroupSets,
   recentPRs, startOfWeek, addDays, addMonths, isoWeek,
 } from '../lib/stats.js';
-import { fmtNum, fmtDateShort, fmtRelativeDay, fmtSet, count } from '../lib/format.js';
+import { fmtNum, fmtDateShort, fmtRelativeDay, fmtSet, count, fmtMonthShort } from '../lib/format.js';
 
 const RANGES = [['4w', '4 W'], ['3m', '3 M'], ['6m', '6 M'], ['1y', '1 J'], ['all', 'Alle']];
 const RANGE_TEXT = { '4w': 'in 4 Wochen', '3m': 'in 3 Monaten', '6m': 'in 6 Monaten', '1y': 'in 12 Monaten', all: 'seit Beginn' };
@@ -27,7 +30,9 @@ const GUIDE = [10, 20]; // gängiger Richtwert: Arbeitssätze pro Muskelgruppe u
 const TREND_PREVIEW = 8;
 const SHORT_PR = { e1rm: '1RM', weight: 'Gewicht', volume: 'Satzvolumen', reps: 'Wdh.' };
 
-const state = { range: '3m', allTrends: false };
+const state = { range: '3m', allTrends: false, muscleView: 'avg', secondary: false };
+const HEAT_WEEKS = 52; // Heatmap: höchstens die letzten 52 Wochen
+const HEAT_BINS = [1, 5, 10, 15, 20]; // Stufen in Sätzen pro Woche (10–20 = Richtwert)
 
 function rangeStart(key, oldest, now) {
   if (key === '4w') return addDays(startOfWeek(now), -21);
@@ -52,12 +57,17 @@ export async function progressView() {
     return { title: 'Fortschritt', tab: 'progress', body };
   }
 
-  const prInfo = computeAllPRs(workouts);
+  const prInfo = await repo.prInfo();
   const measurements = await repo.measurements();
-  const index = strengthIndex(workouts);
+  const index = await repo.strength();
   const oldest = workouts[workouts.length - 1].startedAt;
 
   body.append(streakCard(weekStreak(workouts, weeklyGoal), weeklyGoal));
+  const fatigue = await fatigueCard(workouts);
+  if (fatigue) body.append(fatigue);
+  body.append(h('div', { class: 'link-row' },
+    h('button', { class: 'card hint compact', onclick: () => navigate('/analyze') }, icon('chart'), h('span', null, h('strong', null, 'Analyse'), h('br'), h('span', { class: 'muted small' }, 'Übungen & Zeiträume vergleichen'))),
+    h('button', { class: 'card hint compact', onclick: () => navigate('/report/' + monthKey(Date.now())) }, icon('calendar'), h('span', null, h('strong', null, 'Monatsbericht'), h('br'), h('span', { class: 'muted small' }, 'Für dich & deinen Coach')))));
 
   const chips = h('div', { class: 'chips range-chips', role: 'tablist', 'aria-label': 'Zeitraum' });
   const content = h('div', { class: 'progress-content' });
@@ -78,7 +88,7 @@ export async function progressView() {
       summaryTiles(workouts, prInfo, from, to),
       strengthCard(index, from),
       consistencyCard(workouts, from, to, weeklyGoal),
-      muscleCard(workouts, from, to),
+      muscleCard(workouts, from, to, render),
       trendsCard(workouts, from, to),
       prsCard(workouts, prInfo, from),
       bodyCard(measurements, from),
@@ -180,12 +190,43 @@ function consistencyCard(workouts, from, to, goal) {
 
 // --- Muskelgruppen ------------------------------------------------------------------
 
-function muscleCard(workouts, from, to) {
-  const rows = muscleGroupSets(workouts, (id) => repo.exercise(id)?.category, from, to);
+function muscleCard(workouts, from, to, rerender) {
+  const categoryOf = (id) => repo.exercise(id)?.category;
+  const byWeek = muscleSetsByWeek(workouts, categoryOf, {
+    from, to, secondary: state.secondary, secondaryOf: (id) => SECONDARY_MUSCLES.get(id),
+  });
+  const weeksSpan = Math.max(1, (to - from) / (7 * 86400000));
+  const rows = state.secondary
+    ? byWeek.rows.map((r) => ({ category: r.category, perWeek: r.total / weeksSpan }))
+    : muscleGroupSets(workouts, categoryOf, from, to);
   if (!rows.length) return card('Sätze pro Muskelgruppe', null, h('div', { class: 'empty small' }, h('p', null, 'Keine Sätze in diesem Zeitraum.')));
+
+  const toggles = h('div', { class: 'mg-controls' },
+    h('div', { class: 'segmented small', role: 'tablist' },
+      [['avg', 'Ø pro Woche'], ['heat', 'Verlauf']].map(([key, label]) => h('button', {
+        class: 'seg' + (state.muscleView === key ? ' active' : ''), role: 'tab', 'aria-selected': String(state.muscleView === key),
+        onclick: () => { state.muscleView = key; rerender(); },
+      }, label))),
+    h('button', {
+      class: 'chip' + (state.secondary ? ' active' : ''), 'aria-pressed': String(state.secondary),
+      onclick: () => { state.secondary = !state.secondary; rerender(); },
+    }, state.secondary ? '✓ Hilfsmuskeln (½)' : 'Hilfsmuskeln (½)'));
+
+  const note = h('p', { class: 'muted small card-note' }, state.secondary
+    ? 'Hauptmuskel zählt voll, mitarbeitende Muskeln (z. B. Trizeps beim Bankdrücken) mit einem halben Satz.'
+    : 'Gezählt wird die Hauptmuskelgruppe jeder Übung.');
+  const assign = rows.some((r) => r.category === 'Sonstige')
+    ? h('button', { class: 'btn secondary block', onclick: async () => { if (await assignCategoriesSheet()) refresh(); } },
+      icon('list', { size: 20 }), '„Sonstige“ Muskelgruppen zuordnen')
+    : null;
+
+  if (state.muscleView === 'heat') {
+    return card('Sätze pro Muskelgruppe', 'Arbeitssätze je Woche – je dunkler, desto mehr', toggles, heatmap(byWeek), note, assign);
+  }
   const max = Math.max(GUIDE[1] * 1.25, ...rows.map((r) => r.perWeek));
   const pct = (v) => (v / max) * 100 + '%';
   return card('Sätze pro Muskelgruppe', 'Ø Arbeitssätze pro Woche',
+    toggles,
     h('div', { class: 'mg-list' }, rows.map((r) =>
       h('div', { class: 'mg-row' },
         h('span', { class: 'mg-label' }, r.category),
@@ -195,13 +236,61 @@ function muscleCard(workouts, from, to) {
         h('span', { class: 'mg-value' }, fmtNum(r.perWeek, 1))))),
     h('div', { class: 'mg-legend muted small' },
       h('span', { class: 'mg-swatch' }), `Richtwert für Muskelaufbau: ca. ${GUIDE[0]}–${GUIDE[1]} Sätze pro Woche`),
-    h('p', { class: 'muted small card-note' },
-      'Gezählt wird die Hauptmuskelgruppe jeder Übung.'),
-    rows.some((r) => r.category === 'Sonstige')
-      ? h('button', { class: 'btn secondary block', onclick: async () => { if (await assignCategoriesSheet()) refresh(); } },
-        icon('list', { size: 20 }), '„Sonstige“ Muskelgruppen zuordnen')
-      : null);
+    note,
+    assign);
 }
+
+const heatLevel = (v) => HEAT_BINS.filter((b) => v >= b).length; // 0 … 5
+
+/** Heatmap Muskelgruppe × Woche; Antippen zeigt den genauen Wert. */
+function heatmap({ weeks, rows }) {
+  const start = Math.max(0, weeks.length - HEAT_WEEKS);
+  const shownWeeks = weeks.slice(start);
+  const info = h('p', { class: 'heat-info small', 'aria-live': 'polite' }, 'Feld antippen für Details.');
+  const grid = h('div', { class: 'heat-grid', style: { gridTemplateColumns: `minmax(64px, auto) repeat(${shownWeeks.length}, minmax(0, 1fr))` } });
+  for (const r of rows) {
+    grid.append(h('span', { class: 'heat-label' }, r.category));
+    r.values.slice(start).forEach((v, i) => {
+      grid.append(h('span', {
+        class: 'heat-cell heat-' + heatLevel(v),
+        dataset: { text: `${r.category} · KW ${isoWeek(shownWeeks[i])} (ab ${fmtDateShort(shownWeeks[i])}): ${fmtNum(v, 1)} Sätze` },
+      }));
+    });
+  }
+  // x-Achse: Monatsanfänge beschriften
+  grid.append(h('span'));
+  shownWeeks.forEach((ws, i) => {
+    // Monatsanfang beschriften – aber nicht so dicht, dass sich Labels überlappen
+    const month = (j) => new Date(shownWeeks[j]).getMonth();
+    const starts = (j) => j === 0 || month(j) !== month(j - 1);
+    const crowded = (i === 0 && [1, 2].some((j) => j < shownWeeks.length && starts(j))) || i >= shownWeeks.length - 2;
+    grid.append(h('span', { class: 'heat-x' }, starts(i) && !crowded ? fmtMonthShort(ws) : ''));
+  });
+  let hot = null;
+  const pick = (e) => {
+    const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest('.heat-cell');
+    if (!cell || !grid.contains(cell)) return;
+    hot?.classList.remove('hot');
+    hot = cell;
+    cell.classList.add('hot');
+    info.textContent = cell.dataset.text;
+  };
+  grid.addEventListener('pointerdown', pick);
+  grid.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType !== 'mouse') pick(e); });
+  const legend = h('div', { class: 'heat-legend muted small' },
+    h('span', null, 'Sätze/Woche:'),
+    ...['0', '1–4', '5–9', '10–14', '15–19', '20+'].map((t, k) => h('span', { class: 'heat-key' }, h('i', { class: 'heat-cell heat-' + k }), t)));
+  return h('div', { class: 'heat-wrap' },
+    h('div', { class: 'heat-scroll', role: 'img', 'aria-label': `Heatmap: Arbeitssätze je Muskelgruppe und Woche, ${shownWeeks.length} Wochen` }, grid),
+    weeks.length > HEAT_WEEKS ? h('p', { class: 'muted small' }, `Letzte ${HEAT_WEEKS} Wochen.`) : null,
+    info, legend);
+}
+
+function monthKey(ts) {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
 
 // --- Körpergewicht --------------------------------------------------------------------
 

@@ -20,7 +20,13 @@ export function exerciseSettings(exerciseId, settings = repo.settingsSync()) {
     rest: settings.restByExercise?.[exerciseId] ?? null,
     restDefault: settings.restSeconds,
     step: settings.weightSteps?.[exerciseId] ?? null,
+    note: settings.exerciseNotes?.[exerciseId] || '',
   };
+}
+
+/** Feste Notiz einer Übung (z. B. Sitzeinstellung) oder ''. */
+export function exerciseNote(exerciseId, settings = repo.settingsSync()) {
+  return settings.exerciseNotes?.[exerciseId] || '';
 }
 
 /** Pausenzeit einer Übung in Sekunden (eigene oder Standard). */
@@ -40,10 +46,29 @@ export function exerciseSettingsSheet(exerciseId) {
     const chipRow = (items, isActive, onPick) => h('div', { class: 'chips wrap' }, items.map((it) =>
       h('button', { class: 'chip' + (isActive(it.value) ? ' active' : ''), onclick: () => onPick(it.value) }, it.label)));
 
+    // Die Notiz liegt außerhalb von render(), damit der Cursor beim Speichern der Chips bleibt.
+    const note = h('textarea', {
+      class: 'input note-input', rows: 2, maxlength: 200,
+      placeholder: 'z. B. Sitz Stufe 4, Polster 2. Loch',
+      value: exerciseNote(exerciseId),
+    });
+    let noteTimer = null;
+    const saveNote = () => {
+      clearTimeout(noteTimer);
+      return repo.setExerciseSetting('exerciseNotes', exerciseId, note.value.trim() || null);
+    };
+    note.addEventListener('input', () => { clearTimeout(noteTimer); noteTimer = setTimeout(saveNote, 500); });
+    note.addEventListener('blur', saveNote);
+    const noteSection = h('section', { class: 'setting-group' },
+      h('h3', { class: 'field-label' }, '📌 Feste Notiz (Geräte-Einstellung)'),
+      h('p', { class: 'muted small' }, 'Wird bei jedem Training über der Übung angezeigt.'),
+      note);
+
+    const sections = h('div');
     const render = () => {
       const cur = exerciseSettings(exerciseId);
       const save = async (key, value) => { await repo.setExerciseSetting(key, exerciseId, value); render(); };
-      clear(body).append(
+      clear(sections).append(
         h('section', { class: 'setting-group' },
           h('h3', { class: 'field-label' }, 'Wiederholungsbereich'),
           h('p', { class: 'muted small' }, 'Für Progressions-Vorschläge: Schaffst du in allen Sätzen das obere Ende, schlägt die App beim nächsten Mal mehr Gewicht vor.'),
@@ -66,10 +91,11 @@ export function exerciseSettingsSheet(exerciseId) {
       );
     };
     render();
+    body.append(noteSection, sections);
     openSheet({
       title: repo.exerciseName(exerciseId),
       body,
-      onClose: () => resolve(),
+      onClose: async () => { await saveNote(); resolve(); },
     });
   });
 }

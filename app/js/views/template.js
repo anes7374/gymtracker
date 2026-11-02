@@ -8,6 +8,7 @@ import { navigate, back } from '../router.js';
 import * as repo from '../repo.js';
 import { exerciseSettingsSheet, restFor } from '../ui/exercise-settings.js';
 import { normalizeGroups } from '../lib/templates.js';
+import { reorderSheet } from '../ui/sortable.js';
 import { uid } from '../lib/uid.js';
 import { fmtClock } from '../lib/format.js';
 
@@ -27,7 +28,7 @@ export async function templateView(id) {
   function renderList() {
     clear(list);
     if (!t.exercises.length) {
-      list.append(h('div', { class: 'empty' }, h('p', null, 'Füge Übungen hinzu. Die Reihenfolge kannst du mit den Pfeilen ändern.')));
+      list.append(h('div', { class: 'empty' }, h('p', null, 'Füge Übungen hinzu. Die Reihenfolge kannst du später per Ziehen ändern.')));
     }
     const settings = repo.settingsSync();
     const letters = new Map();
@@ -63,6 +64,22 @@ export async function templateView(id) {
         }, linked ? 'Supersatz – trennen' : '+ Als Supersatz verbinden'));
       }
     });
+    if (t.exercises.length > 1) {
+      list.append(h('button', { class: 'btn ghost block', onclick: reorder }, icon('grip', { size: 20 }), 'Reihenfolge ändern (ziehen)'));
+    }
+  }
+
+  async function reorder() {
+    const letters = new Map();
+    for (const e of t.exercises) if (e.group && !letters.has(e.group)) letters.set(e.group, String.fromCharCode(65 + letters.size));
+    const order = await reorderSheet({
+      items: t.exercises.map((e) => ({ label: repo.exerciseName(e.exerciseId), sub: `${e.sets} ${e.sets === 1 ? 'Satz' : 'Sätze'}`, tag: letters.get(e.group) })),
+    });
+    if (!order) return;
+    const before = t.exercises;
+    t.exercises = order.map((i) => before[i]);
+    fixGroups();
+    dirty = true; renderList();
   }
 
   const fixGroups = () => { t.exercises = normalizeGroups(t.exercises); };
