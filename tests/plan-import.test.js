@@ -143,4 +143,10 @@ test('planFuerTag: Makros und abgehakt', () => {
   assert.deepEqual(list.map((e) => [e.time, e.name, e.logged]), [['10:30', 'Penne roh', false], ['13:30', 'Penne mit Hähnchen', true]]);
   assert.equal(list[1].macros.kcal, 548);
   assert.equal(list[0].macros.kcal, 284); // 80 g Penne
+  assert.deepEqual(list[1].zutaten, [{ name: 'Hähnchenbrust roh', gramm: 175 }, { name: 'Penne roh', gramm: 100 }]);
+  assert.equal(list[0].zutaten, null);
+  // 1,5 geplante Portionen eines 2-Portionen-Rezepts -> 75 % der Mengen
+  const big = { ...a.schreiben.recipes[0], portions: 2 };
+  const p2 = { days: { mo: [{ meal: 'lunch', type: 'recipe', id: big.id, name: big.name, amount: 1.5, unit: 'portion' }] } };
+  assert.deepEqual(planFuerTag(p2, monday, { foods, recipes: [big] })[0].zutaten.map((z) => z.gramm), [131, 75]);
 });

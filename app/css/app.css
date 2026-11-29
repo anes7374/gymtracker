@@ -1229,3 +1229,4 @@ body[data-area="food"] .area-btn.active { color: var(--success-text); }
 .error-list li { color: var(--text); }
 .check-row { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; cursor: pointer; }
 .check { flex: none; width: 24px; height: 24px; margin: 2px 0 0; accent-color: var(--accent); }
+.plan-ingredients { color: var(--text-2); line-height: 1.35; margin-top: 3px; }

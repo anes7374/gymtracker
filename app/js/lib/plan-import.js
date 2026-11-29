@@ -342,6 +342,10 @@ export function planFuerTag(wochenplan, ts, { foods = [], recipes = [], log = []
     const n = used.get(k) || 0;
     const logged = log.filter((x) => x.ref.type === e.type && x.ref.id === e.id && x.meal === e.meal).length > n;
     used.set(k, n + 1);
-    return { ...e, idx, weekday: t, item, macros, logged, missing: !item };
+    // Zutaten eines Rezepts mit Gramm – umgerechnet auf die geplanten Portionen
+    const zutaten = item && e.type === 'recipe'
+      ? item.items.map((z) => ({ name: foodById.get(z.foodId)?.name ?? 'Gelöschtes Lebensmittel', gramm: Math.round((z.grams * e.amount) / (item.portions > 0 ? item.portions : 1)) }))
+      : null;
+    return { ...e, idx, weekday: t, item, macros, zutaten, logged, missing: !item };
   });
 }
