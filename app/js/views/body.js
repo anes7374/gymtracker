@@ -8,6 +8,7 @@ import { refresh } from '../router.js';
 import * as repo from '../repo.js';
 import { MEASURES, measureSeries, latestMeasure, measureChange } from '../lib/body.js';
 import { addMonths } from '../lib/stats.js';
+import { bulkCard } from '../ui/bulk-card.js';
 import { fmtNum, fmtDateShort, fmtRelativeDay, parseNumber } from '../lib/format.js';
 
 const RANGES = [['3m', '3 M', 3], ['6m', '6 M', 6], ['1y', '1 J', 12], ['all', 'Alle', null]];
@@ -46,6 +47,10 @@ export async function bodyView() {
       h('p', { class: 'muted small' }, 'Das Körpergewicht nutzt die App auch für unterstützte Übungen (effektive Last = Körpergewicht − Hilfe).')));
     return { title: 'Körper', back: '/settings', body, actions: [addAction()] };
   }
+
+  // Wochenschnitt & Bulk-Empfehlung
+  const bulk = bulkCard(entries, (await repo.settings()).bulkRule);
+  if (bulk) body.append(bulk);
 
   // Aktuelle Werte
   const monthAgo = addMonths(Date.now(), -1);

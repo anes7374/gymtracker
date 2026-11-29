@@ -7,6 +7,7 @@ import { setBodyweight, computeAllPRs } from './lib/calc.js';
 import { strengthIndex } from './lib/stats.js';
 import { latestMeasure, annotateBodyweight } from './lib/body.js';
 import { uid } from './lib/uid.js';
+import { DEFAULT_BULK_RULE } from './lib/bulk.js';
 
 export const DEFAULT_SETTINGS = {
   restSeconds: 120,   // Pausentimer in Sekunden (Standard)
@@ -19,6 +20,7 @@ export const DEFAULT_SETTINGS = {
   repRanges: {},      // Wiederholungsbereich je Übung, z. B. { id: [8, 12] }
   restByExercise: {}, // eigene Pausenzeit je Übung in Sekunden
   exerciseNotes: {},  // feste Notiz je Übung (z. B. Sitzeinstellung)
+  bulkRule: { ...DEFAULT_BULK_RULE }, // Gewichtszunahme pro Woche -> Kalorien-Empfehlung
   bodyweight: null,   // veraltet (vor Körpermaßen) – wird beim Start übernommen
 };
 

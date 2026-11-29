@@ -14,6 +14,7 @@ import { APP_VERSION } from '../version.js';
 import { createBackup, serializeBackup, parseBackup, backupFileName } from '../lib/backup.js';
 import { parseStrongCSV, planStrongImport } from '../lib/strong-csv.js';
 import { fmtClock, fmtNum, fmtDateShort, fmtRelativeDay, count, parseNumber } from '../lib/format.js';
+import { DEFAULT_BULK_RULE } from '../lib/bulk.js';
 
 const REST_PRESETS = [60, 90, 120, 150, 180, 240];
 
@@ -77,6 +78,38 @@ export async function settingsView() {
       h('span', null, 'Körpergewicht & Maße', h('small', { class: 'muted' }, bw ? `aktuell ${fmtNum(bw, 1)} kg` : 'noch nichts eingetragen')),
       icon('chevron', { size: 20, cls: 'muted' })),
     h('p', { class: 'muted small pad' }, 'Das Körpergewicht nutzt die App auch für unterstützte Übungen (effektive Last = Körpergewicht − Hilfe) – jeweils mit dem Gewicht zum Zeitpunkt des Trainings.')));
+
+  // --- Bulk-Regel -------------------------------------------------------------------
+  const rule = { ...DEFAULT_BULK_RULE, ...s.bulkRule };
+  const ruleRow = (key, label, step, lo, hi, fmt) => {
+    const val = h('span', { class: 'step-val' }, fmt(rule[key]));
+    const set = async (dir) => {
+      const next = { ...DEFAULT_BULK_RULE, ...(await repo.settings()).bulkRule };
+      const v = Math.round((next[key] + dir * step) * 100) / 100;
+      if (v < lo || v > hi) return;
+      // Untergrenze bleibt unter der Obergrenze
+      if (key === 'min' && v >= next.max) return;
+      if (key === 'max' && v <= next.min) return;
+      next[key] = v;
+      await repo.setSetting('bulkRule', next);
+      val.textContent = fmt(v);
+    };
+    return h('div', { class: 'rule-row' },
+      h('span', { class: 'rule-label' }, label),
+      h('div', { class: 'stepper' },
+        h('button', { class: 'step', 'aria-label': `${label} verringern`, onclick: () => set(-1) }, '−'),
+        val,
+        h('button', { class: 'step', 'aria-label': `${label} erhöhen`, onclick: () => set(1) }, '+')));
+  };
+  const kg = (v) => `${fmtNum(v, 2)} kg`;
+  const kcal = (v) => `${v} kcal`;
+  body.append(section('Bulk-Regel',
+    h('div', { class: 'setting-block' },
+      h('p', { class: 'muted small', style: { margin: 0 } }, 'Vergleicht den Gewichts-Wochenschnitt mit der Vorwoche und empfiehlt, wie viel du am Tag mehr oder weniger essen solltest.'),
+      ruleRow('min', 'Mindestens pro Woche', 0.05, 0, 1, kg),
+      ruleRow('max', 'Höchstens pro Woche', 0.05, 0.05, 1.5, kg),
+      ruleRow('up', 'Darunter: mehr essen', 25, 25, 500, (v) => '+' + kcal(v)),
+      ruleRow('down', 'Darüber: weniger essen', 25, 25, 500, (v) => '−' + kcal(v)))));
 
   // --- Darstellung ------------------------------------------------------------------
   const seg = h('div', { class: 'segmented' });

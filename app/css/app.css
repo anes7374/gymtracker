@@ -1082,3 +1082,28 @@ button.record { text-align: left; }
 .report-title .page-title { margin: 0; }
 .cal-grid.report-cal { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .report-link { margin-top: -4px; }
+
+/* ---------- Gewicht & Bulk ---------- */
+.bulk-card { display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.bulk-card.compact { width: 100%; }
+.bulk-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
+.bulk-nums { font-variant-numeric: tabular-nums; }
+.bulk-advice {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 12px;
+  background: var(--surface-2);
+}
+.bulk-advice-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bulk-advice-text .small { color: var(--text-2); }
+.bulk-icon { flex: none; width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface-3); color: var(--text-2); }
+.bulk-advice.ok .bulk-icon { background: var(--done-bg); color: var(--success-text); }
+.bulk-advice.up .bulk-icon, .bulk-advice.down .bulk-icon { background: rgba(43, 118, 220, .16); color: var(--accent-text); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.chart-legend span { display: inline-flex; align-items: center; }
+.swatch.dot { width: 8px; height: 8px; border-radius: 50%; }
+.swatch.series-muted, .chart-pt.series-muted { background: var(--text-3); fill: var(--text-3); }
+.chart-pt { opacity: .75; }
+.bulk-card tr.running td { color: var(--text-2); font-style: italic; }
+.rule-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rule-label { font-size: 15px; }
+.rule-row .step-val { min-width: 92px; text-align: center; font-variant-numeric: tabular-nums; }
+.bulk-card .data-table td:first-child { white-space: nowrap; }

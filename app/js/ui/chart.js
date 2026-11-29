@@ -29,9 +29,10 @@ export function niceTicks(min, max, count = 4) {
  * Erzeugt ein Diagramm-Element. points: [{x: Zeitstempel, y: Wert}] (aufsteigend).
  * format(v): Text für Werte (Tooltip, Achse, Endwert).
  * trend: { at(x) -> y, from } zeichnet eine gestrichelte Trendlinie ab `from`.
- * name + others: [{ name, points, cls }] für mehrere Linien (Vergleich); der Tooltip zeigt dann alle.
+ * lastDotOnly: nur den letzten Punkt der Hauptlinie markieren (z. B. bei einem Schnitt).
+ * name + others: [{ name, points, cls, dots? }] für mehrere Linien (Vergleich) oder Punktwolken; der Tooltip zeigt dann alle.
  */
-export function lineChart(points, { format = String, axisFormat = format, label = '', trend = null, name = '', others = [] } = {}) {
+export function lineChart(points, { format = String, axisFormat = format, label = '', trend = null, name = '', others = [], lastDotOnly = false } = {}) {
   const wrap = h('div', { class: 'chart', role: 'img', 'aria-label': label });
   const tip = h('div', { class: 'chart-tip', hidden: true });
   wrap.append(tip);
@@ -96,6 +97,11 @@ export function lineChart(points, { format = String, axisFormat = format, label 
     const otherPts = series.map((o) => o.points.map((p) => [X(p.x), Y(p.y)]));
     series.forEach((o, k) => {
       const op = otherPts[k];
+      // dots: nur Punkte (z. B. Tageswerte unter einer Schnitt-Linie)
+      if (o.dots) {
+        for (const [x, y] of op) root.append(s('circle', { cx: x, cy: y, r: 2.5, class: 'chart-pt ' + (o.cls || '') }));
+        return;
+      }
       if (op.length > 1) root.append(s('path', { d: pathOf(op), class: 'chart-line ' + (o.cls || '') }));
       const [ex, ey] = op[op.length - 1];
       root.append(s('circle', { cx: ex, cy: ey, r: 4, class: 'chart-dot ' + (o.cls || '') }));
@@ -116,7 +122,7 @@ export function lineChart(points, { format = String, axisFormat = format, label 
     }
 
     // Punkte: bei wenigen Werten alle, sonst nur der letzte
-    const showAll = pts.length <= 30;
+    const showAll = !lastDotOnly && pts.length <= 30;
     pts.forEach(([x, y], i) => {
       if (showAll || i === pts.length - 1) root.append(s('circle', { cx: x, cy: y, r: 4, class: 'chart-dot' }));
     });

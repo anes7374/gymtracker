@@ -15,6 +15,7 @@ import { measureSeries, latestMeasure } from '../lib/body.js';
 import { muscleSetsByWeek } from '../lib/analysis.js';
 import { SECONDARY_MUSCLES } from '../lib/exercises-data.js';
 import { fatigueCard } from '../ui/insights.js';
+import { bulkCard } from '../ui/bulk-card.js';
 import * as repo from '../repo.js';
 import { setMetrics } from '../lib/calc.js';
 import {
@@ -65,6 +66,8 @@ export async function progressView() {
   body.append(streakCard(weekStreak(workouts, weeklyGoal), weeklyGoal));
   const fatigue = await fatigueCard(workouts);
   if (fatigue) body.append(fatigue);
+  const bulk = bulkCard(measurements, (await repo.settings()).bulkRule, { compact: true });
+  if (bulk) body.append(bulk);
   body.append(h('div', { class: 'link-row' },
     h('button', { class: 'card hint compact', onclick: () => navigate('/analyze') }, icon('chart'), h('span', null, h('strong', null, 'Analyse'), h('br'), h('span', { class: 'muted small' }, 'Übungen & Zeiträume vergleichen'))),
     h('button', { class: 'card hint compact', onclick: () => navigate('/report/' + monthKey(Date.now())) }, icon('calendar'), h('span', null, h('strong', null, 'Monatsbericht'), h('br'), h('span', { class: 'muted small' }, 'Für dich & deinen Coach')))));
