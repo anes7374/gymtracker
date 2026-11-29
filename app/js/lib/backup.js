@@ -4,15 +4,15 @@
 import { parseNumber } from './format.js';
 
 export const BACKUP_FORMAT = 'gymtracker-backup';
-export const BACKUP_VERSION = 4; // 2: Ernährung (foods, recipes, foodlog), 3: Tagesnotizen, 4: gespeicherte Mahlzeiten
+export const BACKUP_VERSION = 5; // 2: Ernährung (foods, recipes, foodlog), 3: Tagesnotizen, 4: gespeicherte Mahlzeiten, 5: Wochenplan
 
 /** Erzeugt das Backup-Objekt aus allen Daten. */
-export function createBackup({ exercises = [], templates = [], workouts = [], settings = {}, measurements = [], foods = [], recipes = [], foodlog = [], daynotes = [], meals = [] }, now = Date.now()) {
+export function createBackup({ exercises = [], templates = [], workouts = [], settings = {}, measurements = [], foods = [], recipes = [], foodlog = [], daynotes = [], meals = [], wochenplan = null }, now = Date.now()) {
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: new Date(now).toISOString(),
-    data: { exercises, templates, workouts, settings, measurements, foods, recipes, foodlog, daynotes, meals },
+    data: { exercises, templates, workouts, settings, measurements, foods, recipes, foodlog, daynotes, meals, wochenplan },
   };
 }
 
@@ -111,6 +111,21 @@ function cleanMeal(m) {
   const out = { id: m.id, name: m.name.trim(), entries };
   for (const k of ['createdAt', 'updatedAt']) if (num(m[k]) != null) out[k] = num(m[k]);
   return out;
+}
+
+const PLAN_DAYS = ['mo', 'di', 'mi', 'do', 'fr', 'sa', 'so'];
+function cleanWochenplan(p) {
+  if (!p || typeof p !== 'object' || !p.days || typeof p.days !== 'object') return null;
+  const days = {};
+  for (const d of PLAN_DAYS) {
+    days[d] = (Array.isArray(p.days[d]) ? p.days[d] : [])
+      .filter((e) => e && MEAL_KEYS.has(e.meal) && (e.type === 'food' || e.type === 'recipe') && id(e.id) && nonNeg(e.amount) != null)
+      .map((e) => ({
+        meal: e.meal, time: /^\d{2}:\d{2}$/.test(str(e.time)) ? e.time : null, type: e.type, id: e.id,
+        name: str(e.name, 'Eintrag') || 'Eintrag', amount: nonNeg(e.amount), unit: e.unit === 'portion' ? 'portion' : 'g',
+      }));
+  }
+  return { version: 1, importedAt: num(p.importedAt) ?? 0, days };
 }
 
 function cleanDayNote(n) {
@@ -212,6 +227,7 @@ export function parseBackup(text) {
   const fl = cleanList(obj.data.foodlog, cleanLogEntry);
   const dn = cleanList(obj.data.daynotes, cleanDayNote);
   const mm = cleanList(obj.data.meals, cleanMeal);
+  const wp = obj.data.wochenplan == null ? null : cleanWochenplan(obj.data.wochenplan);
   const settings = obj.data.settings && typeof obj.data.settings === 'object' && !Array.isArray(obj.data.settings)
     ? { ...obj.data.settings } : {};
   return {
@@ -226,6 +242,7 @@ export function parseBackup(text) {
     foodlog: fl.ok,
     daynotes: dn.ok,
     meals: mm.ok,
+    wochenplan: wp,
     invalid: ex.invalid + tp.invalid + wo.invalid + ms.invalid + fd.invalid + rc.invalid + fl.invalid + dn.invalid + mm.invalid,
   };
 }
@@ -255,6 +272,7 @@ export function planBackupImport(current, incoming, mode, builtinIds = new Set()
       foodlog: incoming.foodlog || [],
       daynotes: incoming.daynotes || [],
       meals: incoming.meals || [],
+      wochenplan: incoming.wochenplan ?? null,
       settings: { ...current.settings, ...incoming.settings },
     };
   }
@@ -268,6 +286,8 @@ export function planBackupImport(current, incoming, mode, builtinIds = new Set()
     foodlog: mergeById(current.foodlog || [], incoming.foodlog || []),
     // Notizen haben den Tag als Schlüssel
     meals: mergeById(current.meals || [], incoming.meals || []),
+    // Wochenplan: der zuletzt importierte gewinnt
+    wochenplan: (incoming.wochenplan?.importedAt ?? -1) > (current.wochenplan?.importedAt ?? -1) ? incoming.wochenplan : current.wochenplan ?? null,
     daynotes: [...new Map([...(current.daynotes || []), ...(incoming.daynotes || [])].map((n) => [n.day, n])).values()],
     settings: current.settings,
   };

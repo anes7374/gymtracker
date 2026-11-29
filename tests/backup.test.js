@@ -138,3 +138,17 @@ test('Backup: Tagesnotizen, gespeicherte Mahlzeiten, Schnell-Einträge', () => {
   assert.equal(p.foodlog[0].ref.type, 'quick');
   assert.equal(p.invalid, 2);
 });
+
+test('Backup: Wochenplan hin und zurück, beim Zusammenführen gewinnt der neuere', () => {
+  const plan = { version: 1, importedAt: 10, days: { mo: [{ meal: 'lunch', time: '13:30', type: 'recipe', id: 'r1', name: 'Penne', amount: 1, unit: 'portion' }, { meal: 'brunch', type: 'food', id: 'x', amount: 1 }] } };
+  const p = parseBackup(serializeBackup(createBackup({ wochenplan: plan, recipes: [{ id: 'r1', name: 'Penne', portions: 1, items: [{ foodId: 'f1', grams: 100 }] }] })));
+  assert.equal(p.wochenplan.days.mo.length, 1); // ungültige Mahlzeit fällt weg
+  assert.deepEqual(p.wochenplan.days.mo[0], plan.days.mo[0]);
+  assert.deepEqual(p.wochenplan.days.so, []);
+  const empty = { exercises: [], templates: [], workouts: [], measurements: [], settings: {} };
+  const older = { ...p.wochenplan, importedAt: 5 };
+  assert.equal(planBackupImport({ ...empty, wochenplan: older }, p, 'merge').wochenplan.importedAt, 10);
+  assert.equal(planBackupImport({ ...empty, wochenplan: { ...older, importedAt: 99 } }, p, 'merge').wochenplan.importedAt, 99);
+  assert.equal(planBackupImport(empty, p, 'replace').wochenplan.importedAt, 10);
+  assert.equal(parseBackup(serializeBackup(createBackup({}))).wochenplan, null);
+});

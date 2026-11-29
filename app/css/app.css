@@ -643,7 +643,7 @@ textarea.input { resize: none; line-height: 1.4; }
 .sheet-head .text-btn { justify-self: end; padding: 0 8px; }
 .sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; }
 .sheet-foot { display: flex; gap: 10px; padding: 10px 16px 12px; border-top: 1px solid var(--border); }
-.sheet-foot .btn { flex: 1; }
+.sheet-foot .btn { flex: 1; min-width: 0; padding-left: 10px; padding-right: 10px; }
 .sheet-message { margin: 4px 0 12px; color: var(--text-2); line-height: 1.45; white-space: pre-line; }
 
 .action-list { display: flex; flex-direction: column; }
@@ -1209,3 +1209,22 @@ body[data-area="food"] .area-btn.active { color: var(--success-text); }
   position: absolute; left: 5%; right: 5%; top: 25%; bottom: 25%; border-radius: 12px;
   border: 3px solid rgba(255, 255, 255, .9); box-shadow: 0 0 0 999px rgba(0, 0, 0, .35);
 }
+
+/* ---------- Wochenplan ---------- */
+.plan-card { padding: 4px 0 10px; display: flex; flex-direction: column; gap: 6px; }
+.plan-card > .btn { margin: 4px 12px 0; width: auto; }
+.plan-row { gap: 10px; }
+.plan-row.logged .entry-text strong { color: var(--text-2); }
+.plan-row.missing { opacity: .55; }
+.plan-time { flex: none; width: 44px; font-size: 14px; font-weight: 700; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.plan-check {
+  flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--surface-3);
+  display: flex; align-items: center; justify-content: center;
+}
+.plan-check.on { background: var(--success); border-color: var(--success); color: #fff; }
+.plan-check.on .icon { stroke-width: 3; }
+.plan-preview { gap: 12px; }
+.error-list, .change-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.4; }
+.error-list li { color: var(--text); }
+.check-row { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; cursor: pointer; }
+.check { flex: none; width: 24px; height: 24px; margin: 2px 0 0; accent-color: var(--accent); }

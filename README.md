@@ -26,6 +26,14 @@ Die App hat **zwei Bereiche** mit eigener Tab-Leiste; umgeschaltet wird oben lin
 - **Statistik**: Kalorien und Protein pro Tag gegen das Ziel, Schnitte über 7/30/90 Tage und ein **geschätzter
   Erhaltungsbedarf** aus Essen und Gewichtsverlauf (ab 14 erfassten Tagen in 3 Wochen).
 - **Tagesbericht**: Gewicht, Essen, Training und Wochenbilanz als Text zum Kopieren/Teilen, z. B. in den Coach-Chat.
+- **Wochenplan importieren** (Lebensmittel → „Wochenplan importieren“ oder ⋯ auf „Heute“): JSON-Datei mit Zielen,
+  Lebensmitteln, Rezepten und Plan je Wochentag aus der Dateien-App wählen. Vorschau mit neuen/geänderten Einträgen und
+  verständlichen Fehlern; erst „Übernehmen“ schreibt. Ziele nur mit eigenem Haken (Hinweis, falls die Bulk-Regel sie
+  zuletzt angepasst hat). Zuordnung über den Namen (Groß-/Kleinschreibung egal), erneuter Import legt nichts doppelt an,
+  Werte aus BLS/Open Food Facts werden nie überschrieben, das Protokoll bleibt unberührt. Einmal „Rückgängig“.
+  Auf „Heute“ zeigt eine Karte den Plan des Wochentags mit Uhrzeit und Makros – antippen loggt, „Alles übernehmen“
+  loggt den Rest. `repo.planImportieren(objekt)` funktioniert auch ohne Oberfläche (später für den Pi).
+  Format: siehe `app/js/lib/plan-import.js`.
 - **Ziele** (Kalorien mit Korridor, z. B. 3000 ± 150; Protein; Fett; KH = Rest) unter Mehr → Ernährungsziele.
   Im Korridor zeigt „Heute“ ein ✓ – es gibt bewusst keine roten Zahlen.
 - **Bulk-Start** (Mehr → Bulk-Regel): danach 2 Wochen Eingewöhnung ohne Kalorien-Empfehlung (Wasser/Glykogen).

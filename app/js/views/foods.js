@@ -8,6 +8,7 @@ import * as repo from '../repo.js';
 import { foodFormSheet, foodForBarcode, macroText, unitOf } from '../ui/food-ui.js';
 import { pickFoodSheet } from '../ui/food-search-ui.js';
 import { scanBarcode } from '../ui/scanner.js';
+import { importPlanFlow } from '../ui/plan-ui.js';
 import { recipeTotals } from '../lib/nutrition.js';
 import { fmtNum, normalizeSearch, parseNumber, count } from '../lib/format.js';
 
@@ -58,6 +59,7 @@ export async function foodsView() {
   input.addEventListener('input', render);
   render();
   body.append(seg, input, actionsRow, list,
+    h('button', { class: 'btn secondary block', onclick: () => importPlanFlow(() => refresh()) }, icon('import', { size: 20 }), 'Wochenplan importieren'),
     h('p', { class: 'muted small source-note' },
       'Grundnahrungsmittel: Max Rubner-Institut (2025), Bundeslebensmittelschlüssel (BLS) 4.0, CC BY 4.0. ',
       'Markenprodukte: Open Food Facts (openfoodfacts.org), ODbL.'));

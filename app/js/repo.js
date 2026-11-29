@@ -9,6 +9,7 @@ import { latestMeasure, annotateBodyweight } from './lib/body.js';
 import { uid } from './lib/uid.js';
 import { DEFAULT_BULK_RULE } from './lib/bulk.js';
 import { DEFAULT_GOALS } from './lib/nutrition.js';
+import { parsePlan, planAnwenden, rueckgaengigAnwenden } from './lib/plan-import.js';
 
 export const DEFAULT_SETTINGS = {
   restSeconds: 120,   // Pausentimer in Sekunden (Standard)
@@ -391,6 +392,67 @@ export async function deleteMeal(id) {
   mlCache = null;
 }
 
+// --- Wochenplan (Import vom Coach) ---------------------------------------------------
+
+export const wochenplan = () => getMeta('wochenplan', null);
+
+async function planBestand() {
+  return { foods: await foods(), recipes: await recipes(), goals: { ...DEFAULT_GOALS, ...(await settings()).nutritionGoals }, wochenplan: await wochenplan() };
+}
+
+/** Prüft eine Wochenplan-Datei (Text oder Objekt) und berechnet die Änderungen – schreibt nichts. */
+export async function planVorschau(input) {
+  const bestand = await planBestand();
+  const parsed = parsePlan(input, bestand);
+  if (!parsed.ok) return parsed;
+  return { ...parsed, ...planAnwenden(parsed.plan, bestand), bestand };
+}
+
+/**
+ * Wochenplan importieren (auch ohne Oberfläche nutzbar, z. B. später vom Pi).
+ * zieleUebernehmen: Ziele aus der Datei nur mit eigener Bestätigung setzen.
+ * Ändert nur Lebensmittel, Rezepte, Wochenplan (und ggf. Ziele) – nie das Protokoll.
+ * Rückgabe: Ergebnis von planVorschau (+ angewendet: true) oder { ok: false, fehler }.
+ */
+export async function planImportieren(input, { zieleUebernehmen = false } = {}) {
+  const r = await planVorschau(input);
+  if (!r.ok) return r;
+  const { schreiben, rueckgaengig } = r;
+  await db.tx(['foods', 'recipes', 'meta'], 'readwrite', (s) => {
+    for (const f of schreiben.foods) s.foods.put(f);
+    for (const x of schreiben.recipes) s.recipes.put(x);
+    if (schreiben.wochenplan) s.meta.put({ key: 'wochenplan', value: schreiben.wochenplan });
+    s.meta.put({ key: 'wochenplanUndo', value: { at: Date.now(), ...rueckgaengig, goals: zieleUebernehmen ? rueckgaengig.goals : null } });
+  });
+  fdCache = rcCache = null;
+  if (zieleUebernehmen && schreiben.goals) await setSetting('nutritionGoals', schreiben.goals);
+  return { ...r, angewendet: true };
+}
+
+/** Stand vor dem letzten Import (oder null, wenn es nichts rückgängig zu machen gibt). */
+export const planUndoInfo = () => getMeta('wochenplanUndo', null);
+
+/** Letzten Import einmalig rückgängig machen. */
+export async function planRueckgaengig() {
+  const undo = await planUndoInfo();
+  if (!undo) return false;
+  const ops = rueckgaengigAnwenden(undo, { recipes: await recipes() });
+  await db.tx(['foods', 'recipes', 'meta'], 'readwrite', (s) => {
+    for (const f of ops.putFoods) s.foods.put(f);
+    for (const x of ops.putRecipes) s.recipes.put(x);
+    for (const id of ops.deleteFoods) s.foods.delete(id);
+    for (const id of ops.deleteRecipes) s.recipes.delete(id);
+    if (ops.wochenplan) {
+      if (ops.wochenplan.restore) s.meta.put({ key: 'wochenplan', value: ops.wochenplan.restore });
+      else s.meta.delete('wochenplan');
+    }
+    s.meta.delete('wochenplanUndo');
+  });
+  fdCache = rcCache = null;
+  if (ops.goals) await setSetting('nutritionGoals', ops.goals);
+  return true;
+}
+
 // --- Tagesnotizen (Freitext für den Coach-Bericht) --------------------------------
 
 export async function dayNotes() {
@@ -459,6 +521,7 @@ export async function exportAll() {
     foodlog: await foodLog(),
     daynotes: [...(await dayNotes()).values()],
     meals: await meals(),
+    wochenplan: await wochenplan(),
   };
 }
 
@@ -469,6 +532,7 @@ export async function importBackup(incoming, mode) {
   await db.tx(['exercises', 'templates', 'workouts', 'meta', 'measurements', 'foods', 'recipes', 'foodlog', 'daynotes', 'meals'], 'readwrite', (s) => {
     for (const name of ['exercises', 'templates', 'workouts', 'measurements', 'foods', 'recipes', 'foodlog', 'daynotes', 'meals']) s[name].clear();
     for (const m of next.meals || []) s.meals.put(m);
+    if (next.wochenplan) s.meta.put({ key: 'wochenplan', value: next.wochenplan });
     for (const n of next.daynotes || []) s.daynotes.put(n);
     for (const f of next.foods || []) s.foods.put(f);
     for (const r of next.recipes || []) s.recipes.put(r);

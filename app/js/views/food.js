@@ -12,6 +12,7 @@ import { MEALS, daySummary, rescaleEntry, makeEntry, dailyTotals, averageLogged 
 import { bulkAdvice, dailyWeights, rollingAverage } from '../lib/bulk.js';
 import { dailyReportText } from '../lib/daily-report.js';
 import { coachPayload } from '../lib/coach-data.js';
+import { planCard, importPlanFlow, undoPlanFlow } from '../ui/plan-ui.js';
 import { dayKey, startOfWeek, addDays } from '../lib/stats.js';
 import { fmtNum, fmtDate, parseNumber } from '../lib/format.js';
 
@@ -60,6 +61,9 @@ export async function foodDayView(day = todayKey()) {
       }
     }
   }
+
+  const plan = await planCard(day, ts, () => refresh());
+  if (plan) body.append(plan);
 
   body.append(noteCard(day, await repo.dayNote(day)));
 
@@ -143,10 +147,14 @@ async function dayMenu(day, ts, entries) {
     items: [
       { label: 'Ganzen Vortag übernehmen', value: 'prev', icon: 'restart' },
       { label: 'Von einem anderen Tag übernehmen …', value: 'other', icon: 'calendar' },
+      { label: 'Wochenplan importieren …', value: 'plan', icon: 'import' },
+      (await repo.planUndoInfo()) ? { label: 'Letzten Plan-Import rückgängig', value: 'planundo', icon: 'restart' } : null,
       entries.length ? { label: 'Alle Einträge dieses Tages löschen', value: 'clear', icon: 'trash', danger: true } : null,
     ],
   });
   if (!choice) return;
+  if (choice === 'plan') { importPlanFlow(() => refresh()); return; }
+  if (choice === 'planundo') { await undoPlanFlow(() => refresh()); return; }
   if (choice === 'clear') {
     for (const e of entries) await repo.deleteLogEntry(e.id);
     refresh();
