@@ -1150,9 +1150,10 @@ body[data-area="food"] .area-btn.active { color: var(--success-text); }
 }
 .entry-row:active, .food-row:active { background: var(--surface-2); }
 .entry-text, .food-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.entry-text strong, .food-row-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.food-row-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.entry-kcal { flex: none; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.entry-text strong, .food-row-text strong { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto; }
+.food-row-text small, .entry-text small { line-height: 1.3; margin-top: 2px; }
+.entry-kcal { flex: none; display: flex; flex-direction: column; align-items: flex-end; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.entry-kcal small { font-weight: 600; white-space: nowrap; }
 .meal-empty { width: 100%; min-height: 44px; padding: 0 14px; text-align: left; color: var(--text-3); font-weight: 600; }
 .report-text {
   margin: 0; padding: 12px; border-radius: 12px; background: var(--surface-2);

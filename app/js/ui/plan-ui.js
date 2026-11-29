@@ -149,8 +149,8 @@ export async function planCard(day, ts, onChange) {
     h('span', { class: 'plan-time' }, e.time || '–'),
     h('span', { class: 'entry-text' }, h('strong', null, e.name),
       h('small', { class: 'muted' }, `${MEAL_LABEL[e.meal]} · ${amountText(e.amount, e.unit)}${e.missing ? ' · fehlt' : ''}`)),
-    h('span', { class: 'entry-kcal' }, e.macros ? `${fmtNum(e.macros.kcal, 0)}` : '–',
-      h('small', { class: 'muted' }, e.macros ? ` kcal · P ${fmtNum(e.macros.protein, 0)}` : ''))))),
+    h('span', { class: 'entry-kcal' }, e.macros ? `${fmtNum(e.macros.kcal, 0)} kcal` : '–',
+      h('small', { class: 'muted' }, e.macros ? `P ${fmtNum(e.macros.protein, 0)} g` : ''))))),
     open.length ? h('button', {
       class: 'btn secondary block',
       onclick: async () => {

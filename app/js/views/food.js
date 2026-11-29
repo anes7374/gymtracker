@@ -80,7 +80,7 @@ export async function foodDayView(day = todayKey()) {
       list.length
         ? h('div', { class: 'meal-list' }, list.map((e) => h('button', { class: 'entry-row', onclick: () => entryMenu(e) },
           h('span', { class: 'entry-text' }, h('strong', null, e.name), h('small', { class: 'muted' }, amountText(e.amount, e.unit))),
-          h('span', { class: 'entry-kcal' }, `${fmtNum(e.kcal, 0)}`, h('small', { class: 'muted' }, ` kcal · P ${fmtNum(e.protein, 0)}`)))))
+          h('span', { class: 'entry-kcal' }, `${fmtNum(e.kcal, 0)} kcal`, h('small', { class: 'muted' }, `P ${fmtNum(e.protein, 0)} g`)))))
         : h('button', { class: 'meal-empty', onclick: () => navigate(`/food/add/${day}/${m.key}`) }, '+ hinzufügen')));
   }
 
