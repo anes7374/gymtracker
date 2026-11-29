@@ -1,129 +1,105 @@
-// Ernährung – Essen hinzufügen: Suche in eigenen Lebensmitteln und Rezepten,
-// Zuletzt gegessen, Favoriten, „Wie gestern“, Online-Suche (Open Food Facts).
+// Ernährung – Essen hinzufügen: ein Suchfeld für eigene Lebensmittel, Rezepte,
+// Grundnahrungsmittel und Markenprodukte, Barcode-Scanner, Zuletzt/Häufig/Favoriten,
+// gespeicherte Mahlzeiten, „Wie gestern“ und Schnell-Eintrag.
 
-import { h, clear, toast } from '../ui/dom.js';
+import { h, toast } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
+import { openSheet } from '../ui/sheets.js';
 import { back } from '../router.js';
 import * as repo from '../repo.js';
-import { amountSheet, foodFormSheet, offSearchSheet, totalsFor, amountText, unitOf } from '../ui/food-ui.js';
-import { MEALS, makeEntry, recentItems, looksLikeBarcode } from '../lib/nutrition.js';
+import { amountSheet, totalsFor } from '../ui/food-ui.js';
+import { foodSearchPanel } from '../ui/food-search-ui.js';
+import { MEALS, makeEntry, quickEntry } from '../lib/nutrition.js';
 import { addDays, dayKey } from '../lib/stats.js';
-import { fmtNum, normalizeSearch } from '../lib/format.js';
+import { fmtNum, parseNumber } from '../lib/format.js';
 
-const state = { tab: 'recent' };
 const fromKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12).getTime(); };
 
 export async function addFoodView(day, mealKey) {
   const meal = MEALS.find((m) => m.key === mealKey) || MEALS[3];
-  const [foods, recipes, log] = await Promise.all([repo.foods(), repo.recipes(), repo.foodLog()]);
-  const foodsById = new Map(foods.map((f) => [f.id, f]));
-  const recipesById = new Map(recipes.map((r) => [r.id, r]));
+  const [log, savedMeals] = await Promise.all([repo.foodLog(), repo.meals()]);
+  const isToday = day === dayKey(Date.now());
+  const stamp = () => (isToday ? Date.now() : fromKey(day));
   let added = 0;
+  const doneBtn = h('button', { class: 'btn primary small', onclick: () => back('/food') }, 'Fertig');
+  const count = (n) => { added += n; doneBtn.textContent = `Fertig (${added})`; };
 
-  // Eintrag speichern (Zeitpunkt: jetzt, bei vergangenen Tagen mittags)
+  // Ein Lebensmittel oder Rezept mit Menge loggen
   const addEntry = async (item, type, preset = {}) => {
     const totals = type === 'recipe' ? await totalsFor(item) : null;
-    const res = await amountSheet({ item, type, totals, amount: preset.amount, unit: preset.unit, title: `${item.name}` });
+    const res = await amountSheet({ item, type, totals, amount: preset.amount, unit: preset.unit });
     if (!res) return;
-    const at = day === dayKey(Date.now()) ? Date.now() : fromKey(day);
-    const entry = await repo.saveLogEntry(makeEntry({ item, type, totals, ...res, meal: meal.key, day, at }));
-    added++;
+    const entry = await repo.saveLogEntry(makeEntry({ item, type, totals, ...res, meal: meal.key, day, at: stamp() }));
+    count(1);
     toast(`${item.name} · ${fmtNum(entry.kcal, 0)} kcal ✓`, {
-      action: { label: 'Rückgängig', onClick: async () => { await repo.deleteLogEntry(entry.id); added--; toast('Entfernt'); } },
+      action: { label: 'Rückgängig', onClick: async () => { await repo.deleteLogEntry(entry.id); count(-1); toast('Entfernt'); } },
     });
-    doneBtn.textContent = `Fertig (${added})`;
   };
 
-  // „Wie gestern“: alle Einträge dieser Mahlzeit vom Vortag kopieren
+  // Mehrere Einträge auf einmal (gespeicherte Mahlzeit, „Wie gestern“)
+  const addMany = async (entries, label) => {
+    const at = stamp();
+    const copies = await repo.saveLogEntries(entries.map(({ id, day: _d, at: _a, meal: _m, ...e }, i) => ({ ...e, day, meal: meal.key, at: at + i })));
+    count(copies.length);
+    const kcal = copies.reduce((s, e) => s + e.kcal, 0);
+    toast(`${label}: ${copies.length} Einträge · ${fmtNum(kcal, 0)} kcal ✓`, {
+      action: { label: 'Rückgängig', onClick: async () => { for (const c of copies) await repo.deleteLogEntry(c.id); count(-copies.length); toast('Entfernt'); } },
+    });
+  };
+
   const yesterday = dayKey(addDays(fromKey(day), -1));
   const yList = log.filter((e) => e.day === yesterday && e.meal === meal.key);
-  const copyYesterday = async () => {
-    const at = day === dayKey(Date.now()) ? Date.now() : fromKey(day);
-    const copies = await repo.saveLogEntries(yList.map(({ id, ...e }, i) => ({ ...e, day, at: at + i })));
-    added += copies.length;
-    toast(`${copies.length} Einträge übernommen ✓`);
-    back('/food');
-  };
-
-  // Liste
-  const input = h('input', { class: 'input', type: 'search', placeholder: 'Suchen …', enterkeyhint: 'search', autocomplete: 'off', 'aria-label': 'Lebensmittel suchen' });
-  const tabs = h('div', { class: 'segmented small' });
-  const list = h('div', { class: 'food-list' });
-
-  const foodRow = (f, sub = null, onClick = () => addEntry(f, 'food')) => h('button', { class: 'food-row', onclick: onClick },
-    h('span', { class: 'food-row-text' },
-      h('strong', null, f.fav ? '★ ' : '', f.name),
-      h('small', { class: 'muted' }, sub || [f.brand, `${fmtNum(f.kcal, 0)} kcal · P ${fmtNum(f.protein, 1)} g je 100 ${unitOf(f)}`].filter(Boolean).join(' · '))),
-    icon('plus', { size: 20, cls: 'muted' }));
-  const recipeRow = (r) => h('button', { class: 'food-row', onclick: () => addEntry(r, 'recipe') },
-    h('span', { class: 'food-row-text' }, h('strong', null, r.fav ? '★ ' : '', r.name), h('small', { class: 'muted' }, `Rezept · ${r.items.length} Zutaten · ${fmtNum(r.portions, 1)} Portionen`)),
-    icon('plus', { size: 20, cls: 'muted' }));
-
-  const render = () => {
-    const q = normalizeSearch(input.value);
-    clear(tabs);
-    clear(list);
-    if (q) {
-      const fr = foods.filter((f) => normalizeSearch(`${f.name} ${f.brand || ''} ${f.barcode || ''}`).includes(q));
-      const rr = recipes.filter((r) => normalizeSearch(r.name).includes(q));
-      list.append(...rr.map(recipeRow), ...fr.slice(0, 50).map((f) => foodRow(f)));
-      list.append(h('button', { class: 'food-row online', onclick: () => online(input.value) },
-        h('span', { class: 'food-row-text' },
-          h('strong', null, looksLikeBarcode(input.value) ? 'Barcode online nachschlagen' : `„${input.value.trim()}“ online suchen`),
-          h('small', { class: 'muted' }, 'Open Food Facts – Werte vor dem Speichern prüfen')),
-        icon('search', { size: 20, cls: 'muted' })));
-      return;
-    }
-    for (const [key, label] of [['recent', 'Zuletzt'], ['fav', 'Favoriten'], ['recipes', 'Rezepte'], ['all', 'Alle']]) {
-      tabs.append(h('button', { class: 'seg' + (state.tab === key ? ' active' : ''), onclick: () => { state.tab = key; render(); } }, label));
-    }
-    let rows = [];
-    if (state.tab === 'recent') {
-      rows = recentItems(log, { meal: meal.key, limit: 25 }).map((x) => {
-        const item = x.ref.type === 'recipe' ? recipesById.get(x.ref.id) : foodsById.get(x.ref.id);
-        if (!item) return null;
-        const sub = `zuletzt ${amountText(x.amount, x.unit, item)}`;
-        return x.ref.type === 'recipe'
-          ? h('button', { class: 'food-row', onclick: () => addEntry(item, 'recipe', x) }, h('span', { class: 'food-row-text' }, h('strong', null, item.name), h('small', { class: 'muted' }, 'Rezept · ' + sub)), icon('plus', { size: 20, cls: 'muted' }))
-          : foodRow(item, sub, () => addEntry(item, 'food', x));
-      }).filter(Boolean);
-    } else if (state.tab === 'fav') {
-      rows = [...recipes.filter((r) => r.fav).map(recipeRow), ...foods.filter((f) => f.fav).map((f) => foodRow(f))];
-    } else if (state.tab === 'recipes') {
-      rows = recipes.map(recipeRow);
-    } else {
-      rows = foods.map((f) => foodRow(f));
-    }
-    list.append(...rows);
-    if (!rows.length) {
-      list.append(h('p', { class: 'muted small center' }, {
-        recent: 'Noch nichts gegessen. Suche oben, lege ein Lebensmittel an oder suche online.',
-        fav: 'Noch keine Favoriten. Unter „Lebensmittel“ mit ★ markieren.',
-        recipes: 'Noch keine Rezepte. Unter „Lebensmittel“ → Rezepte anlegen.',
-        all: 'Noch keine Lebensmittel gespeichert.',
-      }[state.tab]));
-    }
-  };
-  input.addEventListener('input', render);
-
-  const online = async (q = '') => {
-    const f = await offSearchSheet(q.trim());
-    if (f) { foods.push(f); foodsById.set(f.id, f); await addEntry(f, 'food'); }
-  };
-  const createNew = async () => {
-    const f = await foodFormSheet(input.value.trim() && !looksLikeBarcode(input.value) ? { name: input.value.trim() } : null);
-    if (f) { foods.push(f); foodsById.set(f.id, f); await addEntry(f, 'food'); }
-  };
-
-  render();
-  const doneBtn = h('button', { class: 'btn primary small', onclick: () => back('/food') }, 'Fertig');
   const yKcal = yList.reduce((s, e) => s + e.kcal, 0);
+
+  const panel = foodSearchPanel({
+    meal: meal.key,
+    onPick: (item, type, preset) => addEntry(item, type, preset),
+    extra: {
+      key: 'meals', label: 'Mahlzeiten', empty: 'Noch keine gespeicherten Mahlzeiten. Auf „Heute“ bei einer Mahlzeit ⋯ → „Als Mahlzeit speichern“.',
+      render: () => savedMeals.map((m) => h('button', { class: 'food-row', onclick: () => addMany(m.entries, m.name) },
+        h('span', { class: 'food-row-text' }, h('strong', null, m.name),
+          h('small', { class: 'muted' }, `${m.entries.length} Einträge · ${fmtNum(m.entries.reduce((s, e) => s + e.kcal, 0), 0)} kcal · ${m.entries.map((e) => e.name).join(', ')}`)),
+        icon('plus', { size: 20, cls: 'muted' }))),
+    },
+  });
+
   const body = h('div', { class: 'page food-add' },
-    h('div', { class: 'search-row' }, input),
     h('div', { class: 'quick-actions' },
-      h('button', { class: 'chip', onclick: createNew }, icon('plus', { size: 16 }), 'Neues Lebensmittel'),
-      h('button', { class: 'chip', onclick: () => online() }, icon('search', { size: 16 }), 'Online suchen'),
-      yList.length ? h('button', { class: 'chip', onclick: copyYesterday }, icon('restart', { size: 16 }), `Wie gestern (${fmtNum(yKcal, 0)} kcal)`) : null),
-    tabs, list);
+      yList.length ? h('button', { class: 'chip', onclick: () => addMany(yList, 'Wie gestern') }, icon('restart', { size: 16 }), `Wie gestern (${fmtNum(yKcal, 0)} kcal)`) : null,
+      h('button', { class: 'chip', onclick: () => quickAddSheet(meal, day, stamp, () => count(1)) }, icon('flame', { size: 16 }), 'Schnell-Eintrag')),
+    panel.el);
   return { title: meal.label, back: '/food', tab: 'food', actions: [doneBtn], body };
+}
+
+/** Schnell-Eintrag: nur Kalorien (und optional Makros), z. B. auswärts gegessen. */
+function quickAddSheet(meal, day, stamp, onAdded) {
+  const field = (label, placeholder) => {
+    const el = h('input', { class: 'input', type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder });
+    return [h('label', { class: 'field' }, h('span', { class: 'field-label' }, label), el), el];
+  };
+  const name = h('input', { class: 'input', type: 'text', placeholder: 'z. B. Döner auswärts', autocomplete: 'off' });
+  const [kF, kcal] = field('Kalorien (kcal)', 'z. B. 700');
+  const [pF, prot] = field('Protein (g)', 'optional');
+  const [cF, carb] = field('Kohlenhydrate (g)', 'optional');
+  const [fF, fat] = field('Fett (g)', 'optional');
+  const save = async () => {
+    const k = parseNumber(kcal.value);
+    if (!(k > 0)) { toast('Bitte die Kalorien eingeben'); kcal.focus(); return; }
+    await repo.saveLogEntry(quickEntry({
+      name: name.value.trim(), kcal: k, protein: parseNumber(prot.value) ?? 0, carbs: parseNumber(carb.value) ?? 0, fat: parseNumber(fat.value) ?? 0,
+      meal: meal.key, day, at: stamp(),
+    }));
+    onAdded();
+    toast(`Schnell-Eintrag · ${fmtNum(k, 0)} kcal ✓`);
+    s.close();
+  };
+  const s = openSheet({
+    title: 'Schnell-Eintrag',
+    body: h('div', { class: 'form' },
+      h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Bezeichnung (optional)'), name),
+      h('div', { class: 'grid2 form-grid' }, kF, pF, cF, fF),
+      h('p', { class: 'muted small', style: { margin: 0 } }, 'Für Essen, das du nicht genau kennst – eine grobe Schätzung reicht.')),
+    footer: h('button', { class: 'btn primary block', onclick: save }, 'Hinzufügen'),
+  });
+  requestAnimationFrame(() => kcal.focus());
 }

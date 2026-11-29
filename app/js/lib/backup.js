@@ -4,15 +4,15 @@
 import { parseNumber } from './format.js';
 
 export const BACKUP_FORMAT = 'gymtracker-backup';
-export const BACKUP_VERSION = 3; // 2: Ernährung (foods, recipes, foodlog), 3: Tagesnotizen
+export const BACKUP_VERSION = 4; // 2: Ernährung (foods, recipes, foodlog), 3: Tagesnotizen, 4: gespeicherte Mahlzeiten
 
 /** Erzeugt das Backup-Objekt aus allen Daten. */
-export function createBackup({ exercises = [], templates = [], workouts = [], settings = {}, measurements = [], foods = [], recipes = [], foodlog = [], daynotes = [] }, now = Date.now()) {
+export function createBackup({ exercises = [], templates = [], workouts = [], settings = {}, measurements = [], foods = [], recipes = [], foodlog = [], daynotes = [], meals = [] }, now = Date.now()) {
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: new Date(now).toISOString(),
-    data: { exercises, templates, workouts, settings, measurements, foods, recipes, foodlog, daynotes },
+    data: { exercises, templates, workouts, settings, measurements, foods, recipes, foodlog, daynotes, meals },
   };
 }
 
@@ -92,11 +92,24 @@ function cleanLogEntry(e) {
     id: e.id, day: e.day, at: num(e.at) ?? Date.parse(e.day),
     meal: MEAL_KEYS.has(e.meal) ? e.meal : 'snack',
     name: str(e.name, 'Eintrag') || 'Eintrag',
-    ref: e.ref && id(e.ref.id) && (e.ref.type === 'food' || e.ref.type === 'recipe') ? { type: e.ref.type, id: e.ref.id } : { type: 'food', id: 'unbekannt' },
+    ref: e.ref && id(e.ref.id) && ['food', 'recipe', 'quick'].includes(e.ref.type) ? { type: e.ref.type, id: e.ref.id } : { type: 'food', id: 'unbekannt' },
     amount: nonNeg(e.amount) ?? 0,
     unit: e.unit === 'portion' ? 'portion' : 'g',
   };
   for (const k of MACRO_KEYS) out[k] = nonNeg(e[k]) ?? 0;
+  return out;
+}
+
+function cleanMeal(m) {
+  if (!m || typeof m !== 'object' || !id(m.id) || !str(m.name).trim()) return null;
+  // Einträge wie im Tagebuch, nur ohne Tag
+  const entries = (Array.isArray(m.entries) ? m.entries : [])
+    .map((e, i) => cleanLogEntry({ ...e, id: 'x' + i, day: '2000-01-01' }))
+    .filter(Boolean)
+    .map(({ id: _i, day: _d, at: _a, meal: _m, ...rest }) => rest);
+  if (!entries.length) return null;
+  const out = { id: m.id, name: m.name.trim(), entries };
+  for (const k of ['createdAt', 'updatedAt']) if (num(m[k]) != null) out[k] = num(m[k]);
   return out;
 }
 
@@ -198,6 +211,7 @@ export function parseBackup(text) {
   const rc = cleanList(obj.data.recipes, cleanRecipe);
   const fl = cleanList(obj.data.foodlog, cleanLogEntry);
   const dn = cleanList(obj.data.daynotes, cleanDayNote);
+  const mm = cleanList(obj.data.meals, cleanMeal);
   const settings = obj.data.settings && typeof obj.data.settings === 'object' && !Array.isArray(obj.data.settings)
     ? { ...obj.data.settings } : {};
   return {
@@ -211,7 +225,8 @@ export function parseBackup(text) {
     recipes: rc.ok,
     foodlog: fl.ok,
     daynotes: dn.ok,
-    invalid: ex.invalid + tp.invalid + wo.invalid + ms.invalid + fd.invalid + rc.invalid + fl.invalid + dn.invalid,
+    meals: mm.ok,
+    invalid: ex.invalid + tp.invalid + wo.invalid + ms.invalid + fd.invalid + rc.invalid + fl.invalid + dn.invalid + mm.invalid,
   };
 }
 
@@ -239,6 +254,7 @@ export function planBackupImport(current, incoming, mode, builtinIds = new Set()
       recipes: incoming.recipes || [],
       foodlog: incoming.foodlog || [],
       daynotes: incoming.daynotes || [],
+      meals: incoming.meals || [],
       settings: { ...current.settings, ...incoming.settings },
     };
   }
@@ -251,6 +267,7 @@ export function planBackupImport(current, incoming, mode, builtinIds = new Set()
     recipes: mergeById(current.recipes || [], incoming.recipes || []),
     foodlog: mergeById(current.foodlog || [], incoming.foodlog || []),
     // Notizen haben den Tag als Schlüssel
+    meals: mergeById(current.meals || [], incoming.meals || []),
     daynotes: [...new Map([...(current.daynotes || []), ...(incoming.daynotes || [])].map((n) => [n.day, n])).values()],
     settings: current.settings,
   };

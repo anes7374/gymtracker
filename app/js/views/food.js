@@ -71,6 +71,7 @@ export async function foodDayView(day = todayKey()) {
       h('div', { class: 'meal-head' },
         h('h2', null, m.label),
         h('span', { class: 'muted small' }, list.length ? `${fmtNum(kcal, 0)} kcal · P ${fmtNum(s.byMeal[m.key].protein, 0)} g` : ''),
+        list.length ? h('button', { class: 'icon-btn', 'aria-label': `${m.label}: Optionen`, onclick: () => mealMenu(m, list) }, icon('more', { size: 20 })) : null,
         h('button', { class: 'icon-btn add-btn', 'aria-label': `${m.label}: hinzufügen`, onclick: () => navigate(`/food/add/${day}/${m.key}`) }, icon('plus'))),
       list.length
         ? h('div', { class: 'meal-list' }, list.map((e) => h('button', { class: 'entry-row', onclick: () => entryMenu(e) },
@@ -79,7 +80,10 @@ export async function foodDayView(day = todayKey()) {
         : h('button', { class: 'meal-empty', onclick: () => navigate(`/food/add/${day}/${m.key}`) }, '+ hinzufügen')));
   }
 
-  const actions = [h('button', { class: 'icon-btn', 'aria-label': 'Tagesbericht', onclick: () => reportSheet(day, ts, entries, s) }, icon('share'))];
+  const actions = [
+    h('button', { class: 'icon-btn', 'aria-label': 'Tagesbericht', onclick: () => reportSheet(day, ts, entries, s) }, icon('share')),
+    h('button', { class: 'icon-btn', 'aria-label': 'Tag-Optionen', onclick: () => dayMenu(day, ts, entries) }, icon('more')),
+  ];
   return { title: 'Ernährung', tab: 'food', actions, body };
 }
 
@@ -103,6 +107,72 @@ function summaryCard(s) {
         h('span', null, `Ziel ${fmtNum(s.target.kcal, 0)} ± ${fmtNum(s.corridor, 0)}`))),
     h('div', { class: 'meter' }, h('div', { class: 'meter-fill' + (st === 'in' ? ' met' : ''), style: { width: pct(s.total.kcal, s.target.kcal) } })),
     h('div', { class: 'macro-grid' }, bar('Protein', 'protein', 'g'), bar('Kohlenhydrate', 'carbs', 'g'), bar('Fett', 'fat', 'g')));
+}
+
+/** Mahlzeit: als gespeicherte Mahlzeit sichern, auf einen anderen Tag kopieren, leeren. */
+async function mealMenu(m, list) {
+  const choice = await actionSheet({
+    title: m.label,
+    items: [
+      { label: 'Als Mahlzeit speichern (mit einem Tipp wieder loggen)', value: 'save', icon: 'star' },
+      { label: 'Auf heute kopieren', value: 'today', icon: 'copy' },
+      { label: 'Alle Einträge löschen', value: 'clear', icon: 'trash', danger: true },
+    ].filter((it) => it.value !== 'today' || list[0].day !== todayKey()),
+  });
+  if (choice === 'save') {
+    const name = await promptDialog({ title: 'Mahlzeit speichern', label: 'Name', value: m.label === 'Frühstück' ? 'Mein Frühstück' : '', placeholder: 'z. B. Mein Frühstück' });
+    if (!name) return;
+    await repo.saveMeal({ name, entries: list.map(({ id, day, at, meal, ...e }) => e) });
+    toast(`„${name}“ gespeichert – beim Hinzufügen unter „Mahlzeiten“`);
+  } else if (choice === 'today') {
+    const at = Date.now();
+    await repo.saveLogEntries(list.map(({ id, ...e }, i) => ({ ...e, day: todayKey(), at: at + i })));
+    toast(`${list.length} Einträge auf heute kopiert`);
+  } else if (choice === 'clear') {
+    for (const e of list) await repo.deleteLogEntry(e.id);
+    refresh();
+    toast(`${m.label} geleert`, { action: { label: 'Rückgängig', onClick: async () => { await repo.saveLogEntries(list); refresh(); } } });
+  }
+}
+
+/** Tag: ganzen Tag von gestern/einem anderen Tag übernehmen. */
+async function dayMenu(day, ts, entries) {
+  const prev = dayKey(addDays(ts, -1));
+  const choice = await actionSheet({
+    title: 'Tag',
+    items: [
+      { label: 'Ganzen Vortag übernehmen', value: 'prev', icon: 'restart' },
+      { label: 'Von einem anderen Tag übernehmen …', value: 'other', icon: 'calendar' },
+      entries.length ? { label: 'Alle Einträge dieses Tages löschen', value: 'clear', icon: 'trash', danger: true } : null,
+    ],
+  });
+  if (!choice) return;
+  if (choice === 'clear') {
+    for (const e of entries) await repo.deleteLogEntry(e.id);
+    refresh();
+    toast('Tag geleert', { action: { label: 'Rückgängig', onClick: async () => { await repo.saveLogEntries(entries); refresh(); } } });
+    return;
+  }
+  let from = prev;
+  if (choice === 'other') {
+    const input = h('input', { class: 'input date-input', type: 'date', value: prev, max: day });
+    from = await new Promise((resolve) => {
+      let v = null;
+      const sh = openSheet({
+        title: 'Übernehmen von …',
+        body: h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Tag'), input),
+        footer: h('button', { class: 'btn primary block', onclick: () => { v = input.value; sh.close(); } }, 'Übernehmen'),
+        onClose: () => resolve(v),
+      });
+    });
+    if (!from) return;
+  }
+  const source = await repo.logForDay(from);
+  if (!source.length) { toast('An diesem Tag ist nichts eingetragen'); return; }
+  const at = day === todayKey() ? Date.now() : ts;
+  const copies = await repo.saveLogEntries(source.map(({ id, ...e }, i) => ({ ...e, day, at: at + i })));
+  refresh();
+  toast(`${copies.length} Einträge übernommen`, { action: { label: 'Rückgängig', onClick: async () => { for (const c of copies) await repo.deleteLogEntry(c.id); refresh(); } } });
 }
 
 /** Freitext-Notiz zum Tag (z. B. Heißhunger, Kaffee um 16 Uhr) – geht in den Bericht. */

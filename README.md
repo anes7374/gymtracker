@@ -12,8 +12,13 @@ Die App hat **zwei Bereiche** mit eigener Tab-Leiste; umgeschaltet wird oben lin
 - **Heute**: Kalorien übrig, Protein/KH/Fett gegen das Ziel, Mahlzeiten (Frühstück, Mittag, Abend, Snacks). Tage vor- und zurückblättern.
 - **Essen hinzufügen**: Suche in eigenen Lebensmitteln und Rezepten, „Zuletzt“ (mit der zuletzt gegessenen Menge), Favoriten,
   „Wie gestern“ für eine ganze Mahlzeit. Menge in Gramm/ml oder Portionen, mit Vorschau der Nährwerte.
-- **Open Food Facts**: Online-Suche per Name oder Barcode-Nummer. Werte werden vor dem Speichern angezeigt und geprüft
-  (Warnung bei unplausiblen Angaben), danach liegen sie lokal und gehen auch offline.
+- **Ein Suchfeld für alles**: eigene Lebensmittel & Rezepte, rund 7.100 **Grundnahrungsmittel** (BLS 4.0, offline in der
+  App) und **Markenprodukte** (Open Food Facts, Österreich/Deutschland zuerst). Synonyme inkl. österreichischer Begriffe
+  (Hendl, Topfen, Paradeiser, Faschiertes …), typische Portionen (1 Ei, 1 Semmel, 1 EL Öl …).
+- **Barcode-Scanner** mit der Kamera (zxing-wasm, lokal – funktioniert offline). Unbekannte Produkte oder fehlende
+  Werte: direkt von der Verpackung eintragen. Werte aus Open Food Facts werden vor dem Speichern geprüft.
+- **Schnell-Eintrag** (nur kcal/Makros), **gespeicherte Mahlzeiten** (z. B. „Mein Frühstück“ mit einem Tipp),
+  **Häufig gegessen**, Mahlzeit oder ganzen Tag von einem anderen Tag übernehmen.
 - **Rezepte**: Zutaten roh in Gramm, Portionen, optional Gewicht gekocht (dann auch in Gramm loggbar).
 - Jeder Eintrag speichert seine Nährwerte als Schnappschuss – spätere Änderungen an Rezepten verändern alte Tage nicht.
 - **Gewicht & Bulk**: Wochenschnitt vs. Vorwoche mit Empfehlung (+200 kcal / passt / −150 kcal, einstellbar);
@@ -83,6 +88,14 @@ Die App hat **zwei Bereiche** mit eigener Tab-Leiste; umgeschaltet wird oben lin
 - **Import aus Strong**: CSV-Export von Strong einlesen. Spalten werden über Namen erkannt, Vorschau vor dem Import,
   Duplikate werden übersprungen (erneuter Import ist gefahrlos).
 
+### Datenquellen & Lizenzen
+
+- Grundnahrungsmittel: Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 – Deutsche
+  Nährstoffdatenbank. Karlsruhe. DOI: 10.25826/Data20251217-134202-0 – Lizenz CC BY 4.0. Umgewandelt in
+  `app/data/bls.json` (nur Energie, Protein, Kohlenhydrate, Fett, Ballaststoffe, Zucker je 100 g).
+- Markenprodukte: Open Food Facts (openfoodfacts.org), Open Database License (ODbL).
+- Barcode-Erkennung: zxing-wasm 3.1.6 (MIT-Lizenz, `app/vendor/zxing/`).
+
 ## Technik – und warum so
 
 **Vanilla JavaScript mit ES-Modulen, ohne Build-Schritt.** Safari auf iOS kann ES-Module nativ. Ohne Bundler gibt es
@@ -118,6 +131,7 @@ tools/                  build.mjs (Deploy), serve.mjs (lokal), make-icons.mjs
 | `foods` | Lebensmittel, Nährwerte je 100 g/ml `{id, name, brand?, kcal, protein, carbs, fat, unit, portion?, barcode?, source, fav?}` |
 | `recipes` | `{id, name, portions, cookedGrams?, items:[{foodId, grams}], fav?}` |
 | `daynotes` | Tagesnotiz `{day, text, updatedAt}` |
+| `meals` | gespeicherte Mahlzeiten `{id, name, entries:[…]}` |
 | `foodlog` | Ernährungstagebuch `{id, day, at, meal, name, ref:{type, id}, amount, unit, kcal, protein, carbs, fat}` |
 
 1RM, PRs und Volumen werden nicht gespeichert, sondern immer aus den Sätzen berechnet. Teure Auswertungen (Rekorde,

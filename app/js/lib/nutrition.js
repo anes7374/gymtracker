@@ -110,7 +110,7 @@ export function daySummary(entries, goals = DEFAULT_GOALS) {
  * jeweils mit der zuletzt gegessenen Menge. `meal` bevorzugt Einträge dieser Mahlzeit.
  */
 export function recentItems(log, { limit = 12, meal = null } = {}) {
-  const sorted = [...log].sort((a, b) => b.at - a.at);
+  const sorted = log.filter((e) => e.ref.type !== 'quick').sort((a, b) => b.at - a.at);
   const pick = (list) => {
     const seen = new Map();
     for (const e of list) {
@@ -122,6 +122,31 @@ export function recentItems(log, { limit = 12, meal = null } = {}) {
   const preferred = meal ? pick(sorted.filter((e) => e.meal === meal)) : [];
   const rest = pick(sorted).filter((x) => !preferred.some((p) => p.ref.type === x.ref.type && p.ref.id === x.ref.id));
   return [...preferred, ...rest].slice(0, limit);
+}
+
+/**
+ * Am häufigsten gegessen in den letzten `days` Tagen (ohne Doppelte), mit der
+ * zuletzt gegessenen Menge.
+ */
+export function frequentItems(log, { days = 60, now = Date.now(), limit = 25 } = {}) {
+  const from = now - days * 86400000;
+  const map = new Map();
+  for (const e of log) {
+    if (e.at < from || e.ref.type === 'quick') continue;
+    const k = e.ref.type + ':' + e.ref.id;
+    const cur = map.get(k);
+    if (!cur) map.set(k, { ref: e.ref, name: e.name, amount: e.amount, unit: e.unit, at: e.at, count: 1 });
+    else { cur.count++; if (e.at > cur.at) Object.assign(cur, { amount: e.amount, unit: e.unit, at: e.at }); }
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || b.at - a.at).slice(0, limit);
+}
+
+/** Schnell-Eintrag ohne Lebensmittel (z. B. auswärts gegessen). */
+export function quickEntry({ name, kcal, protein = 0, carbs = 0, fat = 0, meal, day, at = Date.now(), id }) {
+  return {
+    id, day, at, meal, name: name || 'Schnell-Eintrag', ref: { type: 'quick', id: 'quick' }, amount: 1, unit: 'portion',
+    kcal: Math.round(kcal), protein: r1(protein), carbs: r1(carbs), fat: r1(fat),
+  };
 }
 
 /** Summen je Tag von `from` bis `to` (Zeitstempel, inklusive), auch Tage ohne Eintrag. */
@@ -180,8 +205,24 @@ export function estimateMaintenance(log, measurements, { now = Date.now(), days 
 // --- Open Food Facts --------------------------------------------------------------
 
 const OFF_FIELDS = 'code,product_name,product_name_de,generic_name_de,brands,nutriments,serving_size,serving_quantity,quantity';
-// Volltextsuche über search.openfoodfacts.org (die alte cgi-Suche erlaubt keine Browser-Anfragen)
-export const OFF_SEARCH = (q) => `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=25&langs=de,en&fields=${OFF_FIELDS}`;
+// Volltextsuche über search.openfoodfacts.org (die alte cgi-Suche erlaubt keine Browser-Anfragen).
+// Der Suchindex enthält bei den meisten Produkten keine Nährwerte – die kommen beim
+// Antippen über OFF_PRODUCT. Produkte aus Österreich/Deutschland zuerst.
+const OFF_LIST_FIELDS = 'code,product_name,product_name_de,brands,quantity';
+const luceneEscape = (q) => q.replace(/[+\-!(){}[\]^"~*?:\\/]|&&|\|\|/g, ' ').replace(/\b(AND|OR|NOT)\b/g, ' ').trim();
+export const OFF_SEARCH = (q, { local = true } = {}) => {
+  const terms = luceneEscape(q);
+  const query = local ? `${terms} AND (countries:"en:austria" OR countries:"en:germany")` : terms;
+  return `https://search.openfoodfacts.org/search?q=${encodeURIComponent(query)}&page_size=30&langs=de,en&fields=${OFF_LIST_FIELDS}`;
+};
+
+/** Treffer der Suche -> { code, name, brand, quantity } (ohne Nährwerte). */
+export function offCandidate(hit) {
+  const name = String(hit?.product_name_de || hit?.product_name || '').trim();
+  if (!name || !hit.code) return null;
+  const brand = [].concat(hit.brands || []).join(',').split(',')[0].replace(/^xx:/, '').trim();
+  return { code: String(hit.code), name, brand: brand || undefined, quantity: hit.quantity ? String(hit.quantity) : undefined };
+}
 export const OFF_PRODUCT = (code) => `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${OFF_FIELDS}`;
 
 /** Nur Ziffern, 8–14 Stellen = wahrscheinlich ein Barcode. */

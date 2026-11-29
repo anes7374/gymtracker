@@ -120,3 +120,21 @@ test('Backup: Ernährung (Lebensmittel, Rezepte, Tagebuch) – Hin und zurück +
   assert.deepEqual(merged.foods.map((f) => f.id), ['f0', 'f1']);
   assert.equal(planBackupImport({ foods: [{ id: 'f0' }], settings: {} }, parsed, 'replace').foods.length, 1);
 });
+
+test('Backup: Tagesnotizen, gespeicherte Mahlzeiten, Schnell-Einträge', () => {
+  const data = {
+    daynotes: [{ day: '2026-12-01', text: ' Kaffee um 16 Uhr ', updatedAt: 5 }, { day: 'x', text: 'kaputt' }],
+    meals: [{ id: 'm1', name: 'Mein Frühstück', entries: [
+      { name: 'Hafer', ref: { type: 'food', id: 'f1' }, amount: 80, unit: 'g', kcal: 298, protein: 10.8, carbs: 47, fat: 5.6 },
+      { name: 'Shake', ref: { type: 'quick', id: 'quick' }, amount: 1, unit: 'portion', kcal: 200, protein: 40, carbs: 5, fat: 2 },
+    ] }, { id: 'm2', name: 'Leer', entries: [] }],
+    foodlog: [{ id: 'q1', day: '2026-12-01', at: 1, meal: 'lunch', name: 'Döner', ref: { type: 'quick', id: 'quick' }, amount: 1, unit: 'portion', kcal: 700, protein: 35, carbs: 70, fat: 30 }],
+  };
+  const p = parseBackup(serializeBackup(createBackup(data)));
+  assert.deepEqual(p.daynotes, [{ day: '2026-12-01', text: 'Kaffee um 16 Uhr', updatedAt: 5 }]);
+  assert.equal(p.meals.length, 1);
+  assert.deepEqual(p.meals[0].entries[1].ref, { type: 'quick', id: 'quick' });
+  assert.equal(p.meals[0].entries[0].day, undefined);
+  assert.equal(p.foodlog[0].ref.type, 'quick');
+  assert.equal(p.invalid, 2);
+});

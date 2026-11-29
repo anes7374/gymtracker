@@ -42,6 +42,7 @@ const ASSETS = [
   './js/lib/nutrition.js',
   './js/lib/daily-report.js',
   './js/lib/coach-data.js',
+  './js/lib/food-search.js',
   './js/ui/dom.js',
   './js/ui/icons.js',
   './js/ui/sheets.js',
@@ -53,6 +54,8 @@ const ASSETS = [
   './js/ui/share.js',
   './js/ui/bulk-card.js',
   './js/ui/food-ui.js',
+  './js/ui/food-search-ui.js',
+  './js/ui/scanner.js',
   './js/views/home.js',
   './js/views/workout.js',
   './js/views/template.js',
@@ -75,6 +78,10 @@ const ASSETS = [
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
   './icons/favicon-32.png',
+  './data/bls.json',
+  './vendor/zxing/zxing-reader.js',
+  './vendor/zxing/zxing_reader.wasm',
+  './vendor/zxing/LICENSE.txt',
 ];
 
 self.addEventListener('install', (event) => {

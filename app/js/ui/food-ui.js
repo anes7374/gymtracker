@@ -5,7 +5,7 @@ import { h, clear, toast, selectOnFocus } from './dom.js';
 import { icon } from './icons.js';
 import { openSheet } from './sheets.js';
 import * as repo from '../repo.js';
-import { macrosFor, recipeTotals, OFF_SEARCH, OFF_PRODUCT, foodFromOFF, looksLikeBarcode } from '../lib/nutrition.js';
+import { macrosFor, recipeTotals, OFF_SEARCH, OFF_PRODUCT, foodFromOFF, offCandidate } from '../lib/nutrition.js';
 import { fmtNum, parseNumber } from '../lib/format.js';
 
 /** „540 kcal · P 32 g · KH 60 g · F 18 g“ */
@@ -187,6 +187,13 @@ export function foodFormSheet(food = null, { title = null } = {}) {
 
 // --- Open Food Facts ---------------------------------------------------------------
 
+// Open Food Facts erlaubt 10 Suchen pro Minute – darüber droht eine Sperre.
+const searchTimes = [];
+export function offSearchAllowed(now = Date.now()) {
+  while (searchTimes.length && searchTimes[0] < now - 60000) searchTimes.shift();
+  return searchTimes.length < 8;
+}
+
 async function fetchJSON(url) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 15000);
@@ -199,65 +206,56 @@ async function fetchJSON(url) {
   }
 }
 
-/** Sucht bei Open Food Facts (Name oder Barcode). Rückgabe: Lebensmittel-Vorschläge. */
+/**
+ * Sucht Markenprodukte (Name). Rückgabe: [{ code, name, brand, quantity }] –
+ * Nährwerte lädt erst productFood() beim Antippen. Erst Österreich/Deutschland,
+ * ohne Treffer weltweit.
+ */
 export async function searchOFF(query) {
   const q = query.trim();
-  if (looksLikeBarcode(q)) {
-    const data = await fetchJSON(OFF_PRODUCT(q.replace(/\s/g, '')));
-    const f = data?.status === 1 || data?.product ? foodFromOFF({ code: q, ...data.product }) : null;
-    return f ? [f] : [];
+  if (!offSearchAllowed()) throw Object.assign(new Error('Zu viele Suchen'), { code: 'rate' });
+  searchTimes.push(Date.now());
+  let data = await fetchJSON(OFF_SEARCH(q));
+  let list = (data?.hits || []).map(offCandidate).filter(Boolean);
+  if (!list.length && offSearchAllowed()) {
+    searchTimes.push(Date.now());
+    data = await fetchJSON(OFF_SEARCH(q, { local: false }));
+    list = (data?.hits || []).map(offCandidate).filter(Boolean);
   }
-  const data = await fetchJSON(OFF_SEARCH(q));
-  return (data?.hits || data?.products || []).map(foodFromOFF).filter(Boolean);
+  return list;
+}
+
+/** Produkt mit Nährwerten laden (Barcode). Rückgabe: Lebensmittel-Vorschlag, { missing: true, ... } ohne Werte, oder null. */
+export async function productFood(code, fallbackName = '') {
+  const data = await fetchJSON(OFF_PRODUCT(code));
+  if (!data?.product) return null;
+  const f = foodFromOFF({ code, ...data.product });
+  if (f) return f;
+  const name = String(data.product.product_name_de || data.product.product_name || fallbackName || '').trim();
+  return { missing: true, name, barcode: code, source: 'off' };
 }
 
 /**
- * Sheet: Online suchen, Treffer wählen, Werte prüfen, lokal speichern.
- * Ein schon gespeichertes Produkt (gleicher Barcode) wird wiederverwendet.
- * Rückgabe: Promise<gespeichertes Lebensmittel | null>
+ * Barcode -> gespeichertes Lebensmittel. Schon vorhanden? Dann direkt. Sonst bei
+ * Open Food Facts nachschlagen, Werte prüfen lassen, speichern. Ohne Werte: selbst eintragen.
  */
-export function offSearchSheet(initial = '') {
-  return new Promise((resolve) => {
-    let picked = null;
-    const input = h('input', { class: 'input', type: 'search', placeholder: 'Produktname oder Barcode-Nummer', value: initial, enterkeyhint: 'search', autocomplete: 'off' });
-    const list = h('div', { class: 'food-list' });
-    const status = h('p', { class: 'muted small', style: { margin: 0 } }, 'Daten von Open Food Facts (openfoodfacts.org), von Nutzern gepflegt.');
-    let token = 0;
-    const run = async () => {
-      const q = input.value.trim();
-      if (q.length < 2) return;
-      const my = ++token;
-      status.textContent = 'Suche …';
-      clear(list);
-      try {
-        const results = await searchOFF(q);
-        if (my !== token) return;
-        status.textContent = results.length ? `${results.length} Treffer – antippen zum Prüfen und Übernehmen` : 'Nichts gefunden. Anderen Begriff versuchen oder selbst anlegen.';
-        list.append(...results.map((f) => h('button', {
-          class: 'food-row', onclick: async () => {
-            const existing = f.barcode && (await repo.foods()).find((x) => x.barcode === f.barcode);
-            if (existing) { picked = existing; toast('Schon gespeichert – wird verwendet'); s.close(); return; }
-            const saved = await foodFormSheet(f, { title: 'Werte prüfen' });
-            if (saved) { picked = saved; s.close(); }
-          },
-        },
-        h('span', { class: 'food-row-text' }, h('strong', null, f.name), h('small', { class: 'muted' }, [f.brand, `${f.kcal} kcal · P ${fmtNum(f.protein, 1)} g je 100 ${f.unit}`].filter(Boolean).join(' · '))),
-        f.suspicious ? h('span', { class: 'tag new', title: 'Werte unplausibel' }, '?') : null,
-        icon('chevron', { size: 18, cls: 'muted' }))));
-      } catch (err) {
-        if (my !== token) return;
-        status.textContent = navigator.onLine === false ? 'Keine Internetverbindung – Online-Suche geht nur mit Netz.' : 'Suche fehlgeschlagen. Später nochmal versuchen.';
-      }
-    };
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); run(); } });
-    const s = openSheet({
-      title: 'Online suchen',
-      full: true,
-      body: h('div', { class: 'form' },
-        h('div', { class: 'search-row' }, input, h('button', { class: 'btn primary', onclick: run }, icon('search', { size: 20 }))),
-        status, list),
-      onClose: () => resolve(picked),
-    });
-    if (initial) run(); else requestAnimationFrame(() => input.focus());
-  });
+export async function foodForBarcode(code) {
+  const existing = (await repo.foods()).find((x) => x.barcode === code);
+  if (existing) return existing;
+  let f;
+  try {
+    f = await productFood(code);
+  } catch {
+    toast(navigator.onLine === false ? 'Offline – Produkt kann nicht nachgeschlagen werden' : 'Nachschlagen fehlgeschlagen');
+    return foodFormSheet({ barcode: code }, { title: 'Neues Lebensmittel' });
+  }
+  if (!f) {
+    toast('Produkt unbekannt – bitte Werte von der Verpackung eintragen');
+    return foodFormSheet({ barcode: code }, { title: 'Neues Lebensmittel' });
+  }
+  if (f.missing) {
+    toast('Für dieses Produkt fehlen die Nährwerte – bitte von der Verpackung eintragen');
+    return foodFormSheet({ name: f.name, barcode: code, source: 'off' }, { title: 'Werte eintragen' });
+  }
+  return foodFormSheet(f, { title: 'Werte prüfen' });
 }

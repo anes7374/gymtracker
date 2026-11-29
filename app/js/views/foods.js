@@ -2,10 +2,12 @@
 
 import { h, clear, toast, selectOnFocus } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
-import { actionSheet, confirmDialog, openSheet } from '../ui/sheets.js';
+import { actionSheet, confirmDialog } from '../ui/sheets.js';
 import { navigate, back, refresh } from '../router.js';
 import * as repo from '../repo.js';
-import { foodFormSheet, offSearchSheet, macroText, unitOf } from '../ui/food-ui.js';
+import { foodFormSheet, foodForBarcode, macroText, unitOf } from '../ui/food-ui.js';
+import { pickFoodSheet } from '../ui/food-search-ui.js';
+import { scanBarcode } from '../ui/scanner.js';
 import { recipeTotals } from '../lib/nutrition.js';
 import { fmtNum, normalizeSearch, parseNumber, count } from '../lib/format.js';
 
@@ -30,13 +32,14 @@ export async function foodsView() {
     if (state.tab === 'foods') {
       actionsRow.append(
         h('button', { class: 'chip', onclick: async () => { if (await foodFormSheet()) refresh(); } }, icon('plus', { size: 16 }), 'Neues Lebensmittel'),
-        h('button', { class: 'chip', onclick: async () => { if (await offSearchSheet(input.value)) refresh(); } }, icon('search', { size: 16 }), 'Online suchen'));
+        h('button', { class: 'chip', onclick: async () => { if (await pickFoodSheet({ title: 'Suchen & speichern' })) { toast('Gespeichert'); refresh(); } } }, icon('search', { size: 16 }), 'Datenbank'),
+        h('button', { class: 'chip', onclick: async () => { const code = await scanBarcode(); if (code && await foodForBarcode(code)) refresh(); } }, icon('barcode', { size: 16 }), 'Scannen'));
       const shown = foods.filter((f) => !q || normalizeSearch(`${f.name} ${f.brand || ''} ${f.barcode || ''}`).includes(q));
       list.append(...shown.map((f) => h('button', { class: 'food-row', onclick: () => foodMenu(f) },
         h('span', { class: 'food-row-text' },
           h('strong', null, f.fav ? '★ ' : '', f.name),
           h('small', { class: 'muted' }, [f.brand, `${macroText(f)} je 100 ${unitOf(f)}`].filter(Boolean).join(' · '))),
-        f.source === 'off' ? h('span', { class: 'tag new', title: 'Open Food Facts' }, 'OFF') : null)));
+        f.source === 'off' ? h('span', { class: 'tag new', title: 'Open Food Facts' }, 'OFF') : f.source === 'bls' ? h('span', { class: 'tag new', title: 'Bundeslebensmittelschlüssel' }, 'BLS') : null)));
       if (!shown.length) list.append(h('p', { class: 'muted small pad' }, foods.length ? 'Nichts gefunden.' : 'Noch keine Lebensmittel. Lege eins an oder suche online – danach sind sie auch offline verfügbar.'));
     } else {
       actionsRow.append(h('button', { class: 'chip', onclick: () => navigate('/recipe/new') }, icon('plus', { size: 16 }), 'Neues Rezept'));
@@ -54,7 +57,10 @@ export async function foodsView() {
   };
   input.addEventListener('input', render);
   render();
-  body.append(seg, input, actionsRow, list);
+  body.append(seg, input, actionsRow, list,
+    h('p', { class: 'muted small source-note' },
+      'Grundnahrungsmittel: Max Rubner-Institut (2025), Bundeslebensmittelschlüssel (BLS) 4.0, CC BY 4.0. ',
+      'Markenprodukte: Open Food Facts (openfoodfacts.org), ODbL.'));
   return { title: 'Lebensmittel', tab: 'foods', body };
 }
 
@@ -124,7 +130,7 @@ export async function recipeView(id) {
   };
 
   const addIngredient = async () => {
-    const f = await pickFoodSheet(foods);
+    const f = await pickFoodSheet({ title: 'Zutat wählen' });
     if (!f) return;
     if (!foodsById.has(f.id)) { foods.push(f); foodsById.set(f.id, f); }
     r.items.push({ foodId: f.id, grams: f.portion?.grams || 100 });
@@ -172,32 +178,4 @@ export async function recipeView(id) {
     title: isNew ? 'Neues Rezept' : 'Rezept', back: '/foods', onBack: cancel, tab: 'foods', hideTabbar: true,
     actions: [h('button', { class: 'btn primary small', onclick: save }, 'Speichern')], body,
   };
-}
-
-/** Sheet: Lebensmittel für eine Zutat wählen (lokal, neu anlegen oder online). */
-function pickFoodSheet(foods) {
-  return new Promise((resolve) => {
-    let picked = null;
-    const input = h('input', { class: 'input', type: 'search', placeholder: 'Suchen …', autocomplete: 'off' });
-    const list = h('div', { class: 'food-list' });
-    const render = () => {
-      const q = normalizeSearch(input.value);
-      clear(list).append(...foods.filter((f) => !q || normalizeSearch(`${f.name} ${f.brand || ''}`).includes(q)).slice(0, 60).map((f) =>
-        h('button', { class: 'food-row', onclick: () => { picked = f; s.close(); } },
-          h('span', { class: 'food-row-text' }, h('strong', null, f.name), h('small', { class: 'muted' }, `${fmtNum(f.kcal, 0)} kcal · P ${fmtNum(f.protein, 1)} g je 100 ${unitOf(f)}`)))));
-    };
-    input.addEventListener('input', render);
-    const s = openSheet({
-      title: 'Zutat wählen',
-      full: true,
-      body: h('div', { class: 'form' },
-        input,
-        h('div', { class: 'quick-actions' },
-          h('button', { class: 'chip', onclick: async () => { const f = await foodFormSheet(input.value.trim() ? { name: input.value.trim() } : null); if (f) { picked = f; s.close(); } } }, icon('plus', { size: 16 }), 'Neu anlegen'),
-          h('button', { class: 'chip', onclick: async () => { const f = await offSearchSheet(input.value); if (f) { picked = f; s.close(); } } }, icon('search', { size: 16 }), 'Online suchen')),
-        list),
-      onClose: () => resolve(picked),
-    });
-    render();
-  });
 }
