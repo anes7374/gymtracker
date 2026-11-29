@@ -5,9 +5,9 @@ import { h } from './dom.js';
 import { icon } from './icons.js';
 import { lineChart } from './chart.js';
 import { navigate } from '../router.js';
-import { bulkAdvice, dailyWeights, rollingAverage, weeklyAverages } from '../lib/bulk.js';
+import { bulkAdvice, bulkWarnings, dailyWeights, rollingAverage, weeklyAverages } from '../lib/bulk.js';
 import { addDays } from '../lib/stats.js';
-import { fmtNum, fmtDateTiny } from '../lib/format.js';
+import { fmtNum, fmtDateTiny, fmtDate } from '../lib/format.js';
 
 const signedKg = (v, d = 2) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmtNum(Math.abs(v), d)} kg`;
 
@@ -15,6 +15,7 @@ const STATUS = {
   up: { cls: 'up', icon: 'up', title: (a) => `+${a.rule.up} kcal pro Tag`, text: (a) => `Zunahme unter ${fmtNum(a.rule.min, 1)} kg/Woche – etwas mehr essen.` },
   ok: { cls: 'ok', icon: 'check', title: () => 'Passt – nichts ändern', text: (a) => `Zunahme im Ziel (${fmtNum(a.rule.min, 1)}–${fmtNum(a.rule.max, 1)} kg/Woche).` },
   down: { cls: 'down', icon: 'down', title: (a) => `−${a.rule.down} kcal pro Tag`, text: (a) => `Zunahme über ${fmtNum(a.rule.max, 1)} kg/Woche – etwas weniger essen.` },
+  settling: { cls: 'none', icon: 'timer', title: () => 'Eingewöhnung – noch keine Anpassung', text: (a) => `Am Anfang steigt das Gewicht durch Wasser und Glykogen. Die erste Empfehlung gibt es ab ${fmtDate(a.firstAdvice)}.` },
   insufficient: { cls: 'none', icon: 'calendar', title: () => 'Zu wenig Messungen', text: (a) => `Für die Empfehlung braucht es in beiden Wochen mindestens ${a.rule.minDays} Tage mit Messung (letzte Woche ${a.week.n}, davor ${a.prev.n}).` },
 };
 
@@ -32,6 +33,13 @@ export function bulkCard(entries, rule, { compact = false, now = Date.now() } = 
   const advice = h('div', { class: 'bulk-advice ' + st.cls },
     h('span', { class: 'bulk-icon' }, icon(st.icon, { size: 20 })),
     h('span', { class: 'bulk-advice-text' }, h('strong', null, st.title(a)), h('span', { class: 'small' }, st.text(a))));
+  // Stopp-Hinweise: ruhig formuliert, nicht rot
+  const w = bulkWarnings(entries, rule, now);
+  const notes = [
+    w.overWeight ? `7-Tage-Schnitt über ${fmtNum(a.rule.stopWeight, 0)} kg – Plan mit dem Coach anschauen.` : null,
+    w.fastGain ? `Zwei Wochen in Folge mehr als +${fmtNum(a.rule.max, 1)} kg/Woche – Tempo drosseln.` : null,
+  ].filter(Boolean);
+  const warn = notes.length ? h('div', { class: 'bulk-warn small' }, icon('flame', { size: 18 }), h('span', null, notes.join(' '))) : null;
 
   if (compact) {
     return h('button', { class: 'card bulk-card compact', onclick: () => navigate('/body') },
@@ -40,7 +48,7 @@ export function bulkCard(entries, rule, { compact = false, now = Date.now() } = 
         h('span', { class: 'bulk-nums' },
           h('strong', null, weekLabel),
           a.change != null ? h('span', { class: 'muted small' }, ` · ${signedKg(a.change)}/Woche`) : null)),
-      advice);
+      advice, warn);
   }
 
   // Diagramm: Tageswerte als Punkte, 7-Tage-Schnitt als Linie (letzte 8 Wochen)
@@ -71,6 +79,7 @@ export function bulkCard(entries, rule, { compact = false, now = Date.now() } = 
     h('div', { class: 'card-head' }, h('h2', null, 'Gewicht & Bulk'),
       h('p', { class: 'muted small' }, 'Wochenschnitt vs. Vorwoche · Empfehlung gilt für die laufende Woche')),
     advice,
+    warn,
     h('div', { class: 'chart-legend muted small' },
       h('span', null, h('i', { class: 'swatch' }), 'Ø 7 Tage'),
       h('span', null, h('i', { class: 'swatch dot series-muted' }), 'Waage (erste Messung des Tages)')),

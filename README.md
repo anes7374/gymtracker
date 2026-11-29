@@ -21,7 +21,13 @@ Die App hat **zwei Bereiche** mit eigener Tab-Leiste; umgeschaltet wird oben lin
 - **Statistik**: Kalorien und Protein pro Tag gegen das Ziel, Schnitte über 7/30/90 Tage und ein **geschätzter
   Erhaltungsbedarf** aus Essen und Gewichtsverlauf (ab 14 erfassten Tagen in 3 Wochen).
 - **Tagesbericht**: Gewicht, Essen, Training und Wochenbilanz als Text zum Kopieren/Teilen, z. B. in den Coach-Chat.
-- **Ziele** (Kalorien, Protein, Fett; KH = Rest) unter Mehr → Ernährungsziele.
+- **Ziele** (Kalorien mit Korridor, z. B. 3000 ± 150; Protein; Fett; KH = Rest) unter Mehr → Ernährungsziele.
+  Im Korridor zeigt „Heute“ ein ✓ – es gibt bewusst keine roten Zahlen.
+- **Bulk-Start** (Mehr → Bulk-Regel): danach 2 Wochen Eingewöhnung ohne Kalorien-Empfehlung (Wasser/Glykogen).
+  Hinweise, wenn der 7-Tage-Schnitt über der Grenze (95 kg) liegt oder zwei Wochen in Folge zu schnell zugenommen wurde.
+- **Tagesnotiz** (Freitext) auf „Heute“ – geht in Tagesbericht und Coach-Daten.
+- **Coach-Daten**: Im Tagesbericht kopiert „Daten“ alles als JSON – Essen, Training (Sätze, letztes Mal, Progression,
+  Rekorde, Plateaus, Ermüdung), Gewicht/Bulk-Regel, letzte 7 Tage, Notizen. Genau das bekommt später der KI-Coach.
 
 ### Training
 
@@ -92,7 +98,7 @@ app/                    ← das ist die App (wird 1:1 veröffentlicht)
   js/active.js          laufendes Training (übersteht App-Neustart)
   js/timer.js           Pausentimer
   js/pwa.js             Service Worker, Update-Hinweis, persist()
-  js/lib/               reine Logik (getestet): calc, stats, analysis, bulk, nutrition, daily-report, split, templates, body, summary, strong-csv, backup, format, exercises-data
+  js/lib/               reine Logik (getestet): calc, stats, analysis, bulk, nutrition, daily-report, coach-data, split, templates, body, summary, strong-csv, backup, format, exercises-data
   js/ui/                DOM-Helfer, Icons, Sheets, Übungsauswahl, Diagramm, Ziehen & Sortieren, Teilen-Bilder, Hinweiskarten
   js/views/             Bildschirme
 tests/                  Tests (node --test)
@@ -111,6 +117,7 @@ tools/                  build.mjs (Deploy), serve.mjs (lokal), make-icons.mjs
 | `measurements` | Körpergewicht & Maße `{id, date, bodyweight?, bodyfat?, waist?, …}` |
 | `foods` | Lebensmittel, Nährwerte je 100 g/ml `{id, name, brand?, kcal, protein, carbs, fat, unit, portion?, barcode?, source, fav?}` |
 | `recipes` | `{id, name, portions, cookedGrams?, items:[{foodId, grams}], fav?}` |
+| `daynotes` | Tagesnotiz `{day, text, updatedAt}` |
 | `foodlog` | Ernährungstagebuch `{id, day, at, meal, name, ref:{type, id}, amount, unit, kcal, protein, carbs, fat}` |
 
 1RM, PRs und Volumen werden nicht gespeichert, sondern immer aus den Sätzen berechnet. Teure Auswertungen (Rekorde,

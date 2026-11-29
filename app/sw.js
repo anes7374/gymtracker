@@ -41,6 +41,7 @@ const ASSETS = [
   './js/lib/bulk.js',
   './js/lib/nutrition.js',
   './js/lib/daily-report.js',
+  './js/lib/coach-data.js',
   './js/ui/dom.js',
   './js/ui/icons.js',
   './js/ui/sheets.js',

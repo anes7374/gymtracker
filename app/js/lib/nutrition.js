@@ -19,7 +19,7 @@ export const MEALS = [
   { key: 'dinner', label: 'Abendessen' },
   { key: 'snack', label: 'Snacks' },
 ];
-export const DEFAULT_GOALS = { kcal: 2650, protein: 190, fat: 80 };
+export const DEFAULT_GOALS = { kcal: 2650, protein: 190, fat: 80, corridor: 150 };
 export const KCAL_PER_KG = 7700; // grobe Energiedichte von Körpergewebe
 
 const zero = () => ({ kcal: 0, protein: 0, carbs: 0, fat: 0 });
@@ -99,7 +99,10 @@ export function daySummary(entries, goals = DEFAULT_GOALS) {
   const total = sumMacros(entries);
   const byMeal = Object.fromEntries(MEALS.map((m) => [m.key, sumMacros(entries.filter((e) => e.meal === m.key))]));
   const left = Object.fromEntries(MACROS.map((k) => [k, k === 'kcal' ? target.kcal - total.kcal : r1(target[k] - total[k])]));
-  return { total, byMeal, target, left, count: entries.length };
+  // Kalorien-Korridor (z. B. ±150): darin = Ziel erreicht
+  const corridor = g.corridor ?? 0;
+  const kcalStatus = total.kcal < g.kcal - corridor ? 'under' : total.kcal > g.kcal + corridor ? 'over' : 'in';
+  return { total, byMeal, target, left, corridor, kcalStatus, count: entries.length };
 }
 
 /**

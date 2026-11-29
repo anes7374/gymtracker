@@ -5,7 +5,7 @@ import { MEALS } from './nutrition.js';
 import { isCountable } from './calc.js';
 import { fmtNum, fmtDate, fmtSet, fmtDuration } from './format.js';
 
-const ADVICE = { up: 'mehr essen', ok: 'passt', down: 'weniger essen', insufficient: 'zu wenig Messungen' };
+const ADVICE = { up: 'mehr essen', ok: 'passt', down: 'weniger essen', insufficient: 'zu wenig Messungen', settling: 'Eingewöhnung, noch keine Anpassung' };
 const signed = (v, d, unit) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmtNum(Math.abs(v), d)}${unit}`;
 
 /**
@@ -14,7 +14,7 @@ const signed = (v, d, unit) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmtNum(Ma
  * workouts: Trainings des Tages · nameOf(exerciseId) · prCount(workout)
  * week: { trainings, loggedDays, kcal, protein } (Ø der laufenden Woche)
  */
-export function dailyReportText({ day, summary, entries = [], weight = null, advice = null, workouts = [], nameOf = (id) => id, prCount = () => 0, week = null }) {
+export function dailyReportText({ day, summary, entries = [], weight = null, advice = null, workouts = [], nameOf = (id) => id, prCount = () => 0, week = null, note = '' }) {
   const L = [`Tagesbericht ${fmtDate(day)}`, ''];
 
   // Gewicht
@@ -22,7 +22,9 @@ export function dailyReportText({ day, summary, entries = [], weight = null, adv
     L.push(`Gewicht: ${weight.today != null ? fmtNum(weight.today, 1) + ' kg' : 'heute nicht gewogen'}` +
       (weight.avg7 != null ? ` · Ø 7 Tage ${fmtNum(weight.avg7, 1)} kg` : ''));
   }
-  if (advice && advice.status !== 'insufficient') {
+  if (advice?.status === 'settling') {
+    L.push(`  Bulk-Regel: ${ADVICE.settling}`);
+  } else if (advice && advice.status !== 'insufficient') {
     L.push(`  Letzte Woche Ø ${fmtNum(advice.week.avg, 1)} kg (${signed(advice.change, 2, ' kg')}/Woche) → ${ADVICE[advice.status]}` +
       (advice.kcal ? ` (${signed(advice.kcal, 0, ' kcal')})` : ''));
   } else if (advice) {
@@ -32,7 +34,8 @@ export function dailyReportText({ day, summary, entries = [], weight = null, adv
   // Essen
   if (summary && entries.length) {
     const t = summary.total, g = summary.target;
-    L.push('', `Essen: ${fmtNum(t.kcal, 0)} / ${fmtNum(g.kcal, 0)} kcal (${signed(t.kcal - g.kcal, 0, '')})`);
+    const st = summary.kcalStatus === 'in' ? ' – im Korridor' : '';
+    L.push('', `Essen: ${fmtNum(t.kcal, 0)} / ${fmtNum(g.kcal, 0)} kcal (${signed(t.kcal - g.kcal, 0, '')})${st}`);
     L.push(`  Protein ${fmtNum(t.protein, 0)} / ${g.protein} g · KH ${fmtNum(t.carbs, 0)} / ${g.carbs} g · Fett ${fmtNum(t.fat, 0)} / ${g.fat} g`);
     for (const m of MEALS) {
       const list = entries.filter((e) => e.meal === m.key);
@@ -62,6 +65,8 @@ export function dailyReportText({ day, summary, entries = [], weight = null, adv
   } else {
     L.push('', 'Training: Ruhetag');
   }
+
+  if (note) L.push('', `Notiz: ${note}`);
 
   // Woche
   if (week) {

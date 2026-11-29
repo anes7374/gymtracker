@@ -11,6 +11,7 @@ import { amountSheet, amountText, totalsFor } from '../ui/food-ui.js';
 import { MEALS, daySummary, rescaleEntry, makeEntry, dailyTotals, averageLogged } from '../lib/nutrition.js';
 import { bulkAdvice, dailyWeights, rollingAverage } from '../lib/bulk.js';
 import { dailyReportText } from '../lib/daily-report.js';
+import { coachPayload } from '../lib/coach-data.js';
 import { dayKey, startOfWeek, addDays } from '../lib/stats.js';
 import { fmtNum, fmtDate, parseNumber } from '../lib/format.js';
 
@@ -60,6 +61,8 @@ export async function foodDayView(day = todayKey()) {
     }
   }
 
+  body.append(noteCard(day, await repo.dayNote(day)));
+
   // Mahlzeiten
   for (const m of MEALS) {
     const list = entries.filter((e) => e.meal === m.key);
@@ -81,21 +84,40 @@ export async function foodDayView(day = todayKey()) {
 }
 
 function summaryCard(s) {
+  // Keine roten Zahlen: Über dem Ziel ist kein Fehler, nur eine Info.
   const pct = (v, t) => Math.max(0, Math.min(100, t > 0 ? (v / t) * 100 : 0)) + '%';
-  const over = s.left.kcal < 0;
   const bar = (label, key, unit) => h('div', { class: 'macro' },
     h('div', { class: 'macro-top' }, h('span', null, label), h('span', { class: 'muted' }, `${fmtNum(s.total[key], 0)} / ${fmtNum(s.target[key], 0)} ${unit}`)),
-    h('div', { class: 'meter small' }, h('div', { class: 'meter-fill' + (s.total[key] > s.target[key] * 1.05 ? ' over' : s.total[key] >= s.target[key] * 0.95 ? ' met' : ''), style: { width: pct(s.total[key], s.target[key]) } })));
+    h('div', { class: 'meter small' }, h('div', { class: 'meter-fill' + (s.total[key] >= s.target[key] * 0.95 ? ' met' : ''), style: { width: pct(s.total[key], s.target[key]) } })));
+  const st = s.kcalStatus;
+  const big = st === 'in'
+    ? [h('span', { class: 'kcal-value in' }, '✓ Im Ziel'), h('span', { class: 'muted small' }, `Korridor ${fmtNum(s.target.kcal - s.corridor, 0)}–${fmtNum(s.target.kcal + s.corridor, 0)} kcal`)]
+    : st === 'under'
+      ? [h('span', { class: 'kcal-value' }, fmtNum(s.left.kcal, 0)), h('span', { class: 'muted small' }, 'kcal übrig')]
+      : [h('span', { class: 'kcal-value' }, fmtNum(s.total.kcal, 0)), h('span', { class: 'muted small' }, 'kcal gegessen – einfach eintragen, morgen normal weiter')];
   return h('section', { class: 'card kcal-card' },
     h('div', { class: 'kcal-main' },
-      h('div', { class: 'kcal-big' },
-        h('span', { class: 'kcal-value' + (over ? ' over' : '') }, fmtNum(Math.abs(s.left.kcal), 0)),
-        h('span', { class: 'muted small' }, over ? 'kcal über dem Ziel' : 'kcal übrig')),
+      h('div', { class: 'kcal-big' }, ...big),
       h('div', { class: 'kcal-side muted small' },
         h('span', null, `Gegessen ${fmtNum(s.total.kcal, 0)}`),
-        h('span', null, `Ziel ${fmtNum(s.target.kcal, 0)}`))),
-    h('div', { class: 'meter' }, h('div', { class: 'meter-fill' + (over ? ' over' : ''), style: { width: pct(s.total.kcal, s.target.kcal) } })),
+        h('span', null, `Ziel ${fmtNum(s.target.kcal, 0)} ± ${fmtNum(s.corridor, 0)}`))),
+    h('div', { class: 'meter' }, h('div', { class: 'meter-fill' + (st === 'in' ? ' met' : ''), style: { width: pct(s.total.kcal, s.target.kcal) } })),
     h('div', { class: 'macro-grid' }, bar('Protein', 'protein', 'g'), bar('Kohlenhydrate', 'carbs', 'g'), bar('Fett', 'fat', 'g')));
+}
+
+/** Freitext-Notiz zum Tag (z. B. Heißhunger, Kaffee um 16 Uhr) – geht in den Bericht. */
+function noteCard(day, text) {
+  const ta = h('textarea', {
+    class: 'input notes', rows: 2, maxlength: 2000,
+    placeholder: 'Notiz zum Tag (optional) – z. B. Heißhunger, Kaffee um 16 Uhr, Stress, wenig geschlafen',
+    'aria-label': 'Notiz zum Tag',
+  });
+  ta.value = text;
+  let t = null;
+  const save = () => { clearTimeout(t); return repo.saveDayNote(day, ta.value); };
+  ta.addEventListener('input', () => { clearTimeout(t); t = setTimeout(save, 600); });
+  ta.addEventListener('blur', save);
+  return h('section', { class: 'card note-card' }, ta);
 }
 
 async function entryMenu(e) {
@@ -161,12 +183,25 @@ async function reportSheet(day, ts, entries, summary) {
   const text = dailyReportText({
     day: ts, summary, entries,
     weight: { today: todayW?.y ?? null, avg7: avg?.y ?? null },
+    note: await repo.dayNote(day),
     advice: ms.length ? bulkAdvice(ms, settings.bulkRule, ts) : null,
     workouts, nameOf: (id) => repo.exerciseName(id), prCount: (w) => prInfo.get(w.id)?.count || 0,
     week: { trainings, loggedDays: weekFood.days, kcal: weekFood.kcal, protein: weekFood.protein },
   });
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(text); toast('Kopiert – jetzt im Coach-Chat einfügen'); } catch { toast('Kopieren nicht möglich – Text markieren und kopieren'); }
+  const copyText = async (value, msg) => {
+    try { await navigator.clipboard.writeText(value); toast(msg); } catch { toast('Kopieren nicht möglich – Text markieren und kopieren'); }
+  };
+  const copy = () => copyText(text, 'Kopiert – jetzt im Coach-Chat einfügen');
+  // Strukturierte Daten (wie sie später der Pi an Claude schickt)
+  const copyData = async () => {
+    const ex = new Map((await repo.exercises()).map((x) => [x.id, x]));
+    const payload = coachPayload({
+      day, workouts: await repo.workouts(), prInfo, foodLog: await repo.foodLog(),
+      goals: settings.nutritionGoals, measurements: ms, rule: settings.bulkRule, notes: await repo.dayNotes(),
+      ranges: settings.repRanges || {}, stepOf: (id) => settings.weightSteps?.[id] ?? 2.5,
+      nameOf: (id) => repo.exerciseName(id), exerciseOf: (id) => ex.get(id),
+    });
+    copyText(JSON.stringify(payload, null, 1), 'Daten kopiert');
   };
   const share = async () => {
     if (!navigator.share) return copy();
@@ -177,6 +212,7 @@ async function reportSheet(day, ts, entries, summary) {
     full: true,
     body: h('pre', { class: 'report-text' }, text),
     footer: [
+      h('button', { class: 'btn secondary', onclick: copyData, title: 'Alle Werte als Daten (JSON) – das bekommt später der KI-Coach' }, 'Daten'),
       h('button', { class: 'btn secondary', onclick: share }, icon('share', { size: 20 }), 'Teilen'),
       h('button', { class: 'btn primary', onclick: copy }, icon('copy', { size: 20 }), 'Kopieren'),
     ],

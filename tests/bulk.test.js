@@ -66,3 +66,32 @@ test('weeklyAverages: abgeschlossene Wochen + laufende Woche', () => {
   assert.deepEqual(w.map((x) => x.n), [0, 4, 0, 1]);
   assert.equal(w[3].running, true);
 });
+
+test('Bulk-Start: 2 Wochen Eingewöhnung, danach normale Empfehlung', async () => {
+  const { firstAdviceDate } = await import('../app/js/lib/bulk.js');
+  // Start Di 1.12.2026 -> Startwoche ab Mo 30.11., erste Empfehlung Mo 21.12.
+  assert.equal(firstAdviceDate('2026-12-01'), new Date(2026, 11, 21).getTime());
+  const rule = { ...DEFAULT_BULK_RULE, start: '2026-12-01' };
+  const days = [];
+  for (let d = 0; d < 28; d++) days.push(m(new Date(2026, 10, 30 + d, 7).getTime(), 90 + d * 0.15)); // +1 kg/Woche (Wasser)
+  const during = bulkAdvice(days, rule, new Date(2026, 11, 16, 12).getTime());
+  assert.equal(during.status, 'settling');
+  assert.equal(during.kcal, 0);
+  const after = bulkAdvice(days, rule, new Date(2026, 11, 22, 12).getTime());
+  assert.equal(after.status, 'down');
+  // vor dem Start (z. B. Diät-Phase) greift die Eingewöhnung nicht
+  assert.notEqual(bulkAdvice(days, rule, new Date(2026, 10, 25, 12).getTime()).status, 'settling');
+});
+
+test('bulkWarnings: über 95 kg im Schnitt, zweimal zu schnell zugenommen', async () => {
+  const { bulkWarnings } = await import('../app/js/lib/bulk.js');
+  const days = [];
+  for (let d = 0; d < 28; d++) days.push(m(new Date(2026, 10, 2 + d, 7).getTime(), 93 + d * 0.1)); // +0,7 kg/Woche
+  const w = bulkWarnings(days, DEFAULT_BULK_RULE, new Date(2026, 10, 29, 20).getTime());
+  assert.equal(w.fastGain, true);
+  assert.equal(w.overWeight, true); // Schnitt der letzten 7 Tage ≈ 95,4
+  const slow = days.map((x, i) => ({ ...x, bodyweight: 90 + i * 0.04 }));
+  const s = bulkWarnings(slow, DEFAULT_BULK_RULE, new Date(2026, 10, 29, 20).getTime());
+  assert.equal(s.fastGain, false);
+  assert.equal(s.overWeight, false);
+});

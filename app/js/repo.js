@@ -36,6 +36,7 @@ let msCache = null;   // Körpermaße, absteigend nach Datum
 let fdCache = null;   // Lebensmittel, nach Name
 let rcCache = null;   // Rezepte, nach Name
 let flCache = null;   // Ernährungstagebuch, neueste zuerst
+let dnCache = null;   // Tagesnotizen, Map day -> Eintrag
 let settingsCache = null;
 
 export async function init() {
@@ -370,6 +371,25 @@ export async function deleteLogEntry(id) {
   flCache = null;
 }
 
+// --- Tagesnotizen (Freitext für den Coach-Bericht) --------------------------------
+
+export async function dayNotes() {
+  if (!dnCache) dnCache = new Map((await db.getAll('daynotes')).map((n) => [n.day, n]));
+  return dnCache;
+}
+
+export async function dayNote(day) {
+  return (await dayNotes()).get(day)?.text || '';
+}
+
+/** Leerer Text löscht die Notiz. */
+export async function saveDayNote(day, text) {
+  const t = String(text || '').trim();
+  if (t) await db.put('daynotes', { day, text: t, updatedAt: Date.now() });
+  else await db.del('daynotes', day);
+  dnCache = null;
+}
+
 // --- Meta & Einstellungen ----------------------------------------------------
 
 export async function getMeta(key, fallback = null) {
@@ -417,6 +437,7 @@ export async function exportAll() {
     foods: await foods(),
     recipes: await recipes(),
     foodlog: await foodLog(),
+    daynotes: [...(await dayNotes()).values()],
   };
 }
 
@@ -424,8 +445,9 @@ export async function exportAll() {
 export async function importBackup(incoming, mode) {
   const current = await exportAll();
   const next = planBackupImport(current, incoming, mode, BUILTIN_IDS);
-  await db.tx(['exercises', 'templates', 'workouts', 'meta', 'measurements', 'foods', 'recipes', 'foodlog'], 'readwrite', (s) => {
-    for (const name of ['exercises', 'templates', 'workouts', 'measurements', 'foods', 'recipes', 'foodlog']) s[name].clear();
+  await db.tx(['exercises', 'templates', 'workouts', 'meta', 'measurements', 'foods', 'recipes', 'foodlog', 'daynotes'], 'readwrite', (s) => {
+    for (const name of ['exercises', 'templates', 'workouts', 'measurements', 'foods', 'recipes', 'foodlog', 'daynotes']) s[name].clear();
+    for (const n of next.daynotes || []) s.daynotes.put(n);
     for (const f of next.foods || []) s.foods.put(f);
     for (const r of next.recipes || []) s.recipes.put(r);
     for (const e of next.foodlog || []) s.foodlog.put(e);
@@ -436,7 +458,7 @@ export async function importBackup(incoming, mode) {
     for (const m of next.measurements || []) s.measurements.put(m);
     s.meta.put({ key: 'settings', value: next.settings });
   });
-  exCache = woCache = tpCache = msCache = settingsCache = fdCache = rcCache = flCache = null;
+  exCache = woCache = tpCache = msCache = settingsCache = fdCache = rcCache = flCache = dnCache = null;
   await init();
   return next;
 }
@@ -456,6 +478,6 @@ export async function clearAll() {
   await db.tx(db.STORES, 'readwrite', (s) => {
     for (const name of db.STORES) s[name].clear();
   });
-  exCache = woCache = tpCache = msCache = settingsCache = fdCache = rcCache = flCache = null;
+  exCache = woCache = tpCache = msCache = settingsCache = fdCache = rcCache = flCache = dnCache = null;
   await init();
 }

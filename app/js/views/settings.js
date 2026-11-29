@@ -84,14 +84,14 @@ export async function settingsView() {
   const carbsInfo = h('p', { class: 'muted small', style: { margin: 0 } });
   const showCarbs = (g) => { carbsInfo.textContent = `Kohlenhydrate ergeben sich aus dem Rest: ${carbsGoal(g)} g pro Tag.`; };
   const goalRow = (key, label, step, lo, hi, unit) => {
-    const val = h('span', { class: 'step-val' }, `${(s.nutritionGoals || DEFAULT_GOALS)[key]} ${unit}`);
+    const val = h('span', { class: 'step-val' }, `${key === 'corridor' ? '± ' : ''}${{ ...DEFAULT_GOALS, ...s.nutritionGoals }[key]} ${unit}`);
     const set = async (dir) => {
       const g = { ...DEFAULT_GOALS, ...(await repo.settings()).nutritionGoals };
       const v = g[key] + dir * step;
       if (v < lo || v > hi) return;
       g[key] = v;
       await repo.setSetting('nutritionGoals', g);
-      val.textContent = `${v} ${unit}`;
+      val.textContent = `${key === 'corridor' ? '± ' : ''}${v} ${unit}`;
       showCarbs(g);
     };
     return h('div', { class: 'rule-row' },
@@ -105,6 +105,7 @@ export async function settingsView() {
   body.append(section('Ernährungsziele',
     h('div', { class: 'setting-block' },
       goalRow('kcal', 'Kalorien', 50, 1000, 6000, 'kcal'),
+      goalRow('corridor', 'Korridor', 25, 0, 500, 'kcal'),
       goalRow('protein', 'Protein', 5, 30, 400, 'g'),
       goalRow('fat', 'Fett', 5, 20, 300, 'g'),
       carbsInfo)));
@@ -139,7 +140,18 @@ export async function settingsView() {
       ruleRow('min', 'Mindestens pro Woche', 0.05, 0, 1, kg),
       ruleRow('max', 'Höchstens pro Woche', 0.05, 0.05, 1.5, kg),
       ruleRow('up', 'Darunter: mehr essen', 25, 25, 500, (v) => '+' + kcal(v)),
-      ruleRow('down', 'Darüber: weniger essen', 25, 25, 500, (v) => '−' + kcal(v)))));
+      ruleRow('down', 'Darüber: weniger essen', 25, 25, 500, (v) => '−' + kcal(v)),
+      ruleRow('stopWeight', 'Hinweis ab (Ø 7 Tage)', 0.5, 50, 200, (v) => `${fmtNum(v, 1)} kg`),
+      h('label', { class: 'rule-row' },
+        h('span', { class: 'rule-label' }, 'Bulk-Start', h('br'), h('small', { class: 'muted' }, 'danach 2 Wochen Eingewöhnung')),
+        h('input', {
+          class: 'input date-input', type: 'date', value: rule.start || '',
+          onchange: async (e) => {
+            const next = { ...DEFAULT_BULK_RULE, ...(await repo.settings()).bulkRule, start: e.target.value || null };
+            await repo.setSetting('bulkRule', next);
+            toast(next.start ? 'Bulk-Start gespeichert' : 'Bulk-Start entfernt');
+          },
+        })))));
 
   // --- Darstellung ------------------------------------------------------------------
   const seg = h('div', { class: 'segmented' });

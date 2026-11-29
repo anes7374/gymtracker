@@ -4,15 +4,15 @@
 import { parseNumber } from './format.js';
 
 export const BACKUP_FORMAT = 'gymtracker-backup';
-export const BACKUP_VERSION = 2; // 2: Ernährung (foods, recipes, foodlog)
+export const BACKUP_VERSION = 3; // 2: Ernährung (foods, recipes, foodlog), 3: Tagesnotizen
 
 /** Erzeugt das Backup-Objekt aus allen Daten. */
-export function createBackup({ exercises = [], templates = [], workouts = [], settings = {}, measurements = [], foods = [], recipes = [], foodlog = [] }, now = Date.now()) {
+export function createBackup({ exercises = [], templates = [], workouts = [], settings = {}, measurements = [], foods = [], recipes = [], foodlog = [], daynotes = [] }, now = Date.now()) {
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: new Date(now).toISOString(),
-    data: { exercises, templates, workouts, settings, measurements, foods, recipes, foodlog },
+    data: { exercises, templates, workouts, settings, measurements, foods, recipes, foodlog, daynotes },
   };
 }
 
@@ -98,6 +98,11 @@ function cleanLogEntry(e) {
   };
   for (const k of MACRO_KEYS) out[k] = nonNeg(e[k]) ?? 0;
   return out;
+}
+
+function cleanDayNote(n) {
+  if (!n || typeof n !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(str(n.day)) || !str(n.text).trim()) return null;
+  return { day: n.day, text: n.text.trim().slice(0, 2000), updatedAt: num(n.updatedAt) ?? 0 };
 }
 
 function cleanExercise(e) {
@@ -192,6 +197,7 @@ export function parseBackup(text) {
   const fd = cleanList(obj.data.foods, cleanFood);
   const rc = cleanList(obj.data.recipes, cleanRecipe);
   const fl = cleanList(obj.data.foodlog, cleanLogEntry);
+  const dn = cleanList(obj.data.daynotes, cleanDayNote);
   const settings = obj.data.settings && typeof obj.data.settings === 'object' && !Array.isArray(obj.data.settings)
     ? { ...obj.data.settings } : {};
   return {
@@ -204,7 +210,8 @@ export function parseBackup(text) {
     foods: fd.ok,
     recipes: rc.ok,
     foodlog: fl.ok,
-    invalid: ex.invalid + tp.invalid + wo.invalid + ms.invalid + fd.invalid + rc.invalid + fl.invalid,
+    daynotes: dn.ok,
+    invalid: ex.invalid + tp.invalid + wo.invalid + ms.invalid + fd.invalid + rc.invalid + fl.invalid + dn.invalid,
   };
 }
 
@@ -231,6 +238,7 @@ export function planBackupImport(current, incoming, mode, builtinIds = new Set()
       foods: incoming.foods || [],
       recipes: incoming.recipes || [],
       foodlog: incoming.foodlog || [],
+      daynotes: incoming.daynotes || [],
       settings: { ...current.settings, ...incoming.settings },
     };
   }
@@ -242,6 +250,8 @@ export function planBackupImport(current, incoming, mode, builtinIds = new Set()
     foods: mergeById(current.foods || [], incoming.foods || []),
     recipes: mergeById(current.recipes || [], incoming.recipes || []),
     foodlog: mergeById(current.foodlog || [], incoming.foodlog || []),
+    // Notizen haben den Tag als Schlüssel
+    daynotes: [...new Map([...(current.daynotes || []), ...(incoming.daynotes || [])].map((n) => [n.day, n])).values()],
     settings: current.settings,
   };
 }

@@ -6,7 +6,7 @@ import { icon } from '../ui/icons.js';
 import { barChart } from '../ui/chart.js';
 import { navigate } from '../router.js';
 import * as repo from '../repo.js';
-import { dailyTotals, averageLogged, estimateMaintenance, carbsGoal } from '../lib/nutrition.js';
+import { dailyTotals, averageLogged, estimateMaintenance, carbsGoal, DEFAULT_GOALS } from '../lib/nutrition.js';
 import { addDays } from '../lib/stats.js';
 import { fmtNum, fmtDate, fmtDateTiny } from '../lib/format.js';
 
@@ -15,7 +15,7 @@ const state = { days: 7 };
 
 export async function foodStatsView() {
   const [log, ms, settings] = await Promise.all([repo.foodLog(), repo.measurements(), repo.settings()]);
-  const goals = settings.nutritionGoals;
+  const goals = { ...DEFAULT_GOALS, ...settings.nutritionGoals };
   const body = h('div', { class: 'page' });
   const chips = h('div', { class: 'chips range-chips' });
   const content = h('div', { class: 'progress-content' });
@@ -51,7 +51,7 @@ export async function foodStatsView() {
           h('thead', null, h('tr', null, h('th', null, 'Tag'), h('th', null, 'kcal'), h('th', null, 'Protein'), h('th', null, 'KH'), h('th', null, 'Fett'))),
           h('tbody', null, [...days].reverse().filter((d) => d.count).map((d) => h('tr', { onclick: () => navigate('/food/day/' + d.day) },
             h('td', null, fmtDateTiny(d.x)),
-            h('td', { class: d.kcal >= goals.kcal * 0.95 && d.kcal <= goals.kcal * 1.05 ? 'up' : '' }, fmtNum(d.kcal, 0)),
+            h('td', { class: Math.abs(d.kcal - goals.kcal) <= (goals.corridor ?? 150) ? 'up' : '' }, fmtNum(d.kcal, 0)),
             h('td', { class: d.protein >= goals.protein * 0.95 ? 'up' : '' }, `${fmtNum(d.protein, 0)} g`),
             h('td', null, `${fmtNum(d.carbs, 0)} g`),
             h('td', null, `${fmtNum(d.fat, 0)} g`))))))));
