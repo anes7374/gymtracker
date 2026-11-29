@@ -45,7 +45,7 @@ export async function bodyView() {
       icon('chart', { size: 40 }),
       h('p', null, 'Trag dein Gewicht regelmäßig ein (z. B. morgens) – hier siehst du dann den Verlauf.'),
       h('p', { class: 'muted small' }, 'Das Körpergewicht nutzt die App auch für unterstützte Übungen (effektive Last = Körpergewicht − Hilfe).')));
-    return { title: 'Körper', back: '/settings', body, actions: [addAction()] };
+    return { title: 'Gewicht & Körper', tab: 'weight', body, actions: [addAction()] };
   }
 
   // Wochenschnitt & Bulk-Empfehlung
@@ -84,7 +84,7 @@ export async function bodyView() {
         MEASURES.filter((m) => e[m.key] > 0).map((m) => `${m.short} ${fmtNum(e[m.key], m.decimals)} ${m.unit}`).join(' · '))),
       icon('chevron', { size: 20, cls: 'muted' })))));
 
-  return { title: 'Körper', back: '/settings', body, actions: [addAction()] };
+  return { title: 'Gewicht & Körper', tab: 'weight', body, actions: [addAction()] };
 }
 
 function addAction() {

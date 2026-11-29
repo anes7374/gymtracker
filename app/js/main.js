@@ -3,7 +3,7 @@
 import * as repo from './repo.js';
 import * as active from './active.js';
 import * as timer from './timer.js';
-import { route, start, buildTabbar, onRoute, navigate, currentPath } from './router.js';
+import { route, start, buildTabbar, onRoute, navigate, currentPath, currentArea, areaHome } from './router.js';
 import { applyTheme } from './theme.js';
 import { registerSW, requestPersistence } from './pwa.js';
 import { h, clear, toast } from './ui/dom.js';
@@ -22,6 +22,10 @@ import { bodyView } from './views/body.js';
 import { yearView } from './views/year.js';
 import { analyzeView } from './views/analyze.js';
 import { reportView } from './views/report.js';
+import { foodDayView } from './views/food.js';
+import { addFoodView } from './views/food-add.js';
+import { foodsView, recipeView } from './views/foods.js';
+import { foodStatsView } from './views/food-stats.js';
 
 route(/^\/$/, homeView);
 route(/^\/workout$/, activeWorkoutView);
@@ -40,6 +44,12 @@ route(/^\/body$/, bodyView);
 route(/^\/year\/(\d{4})$/, yearView);
 route(/^\/analyze$/, analyzeView);
 route(/^\/report\/(\d{4}-\d{2})$/, reportView);
+route(/^\/food$/, foodDayView);
+route(/^\/food\/day\/(\d{4}-\d{2}-\d{2})$/, foodDayView);
+route(/^\/food\/add\/(\d{4}-\d{2}-\d{2})\/(\w+)$/, addFoodView);
+route(/^\/food\/stats$/, foodStatsView);
+route(/^\/foods$/, foodsView);
+route(/^\/recipe\/([\w-]+)$/, recipeView);
 
 async function boot() {
   try {
@@ -57,6 +67,8 @@ async function boot() {
   await active.load();
   await timer.init(document.getElementById('rest-root'));
   buildTabbar();
+  // Start im zuletzt genutzten Bereich
+  if (currentPath() === '/' && currentArea() !== 'train') location.replace('#' + areaHome());
 
   onRoute(() => updateActiveBanner());
   active.onChange(() => updateActiveBanner());

@@ -100,3 +100,23 @@ test('Backup enthält Körpermaße und Supersätze', () => {
   assert.deepEqual(p.templates[0].exercises.map((e) => e.group), ['g1', 'g1']);
   assert.deepEqual(p.workouts[0].exercises[0], data.workouts[0].exercises[0]);
 });
+
+test('Backup: Ernährung (Lebensmittel, Rezepte, Tagebuch) – Hin und zurück + Zusammenführen', () => {
+  const data = {
+    foods: [{ id: 'f1', name: 'Skyr', kcal: 63, protein: 11, carbs: 4, fat: 0.2, unit: 'g', source: 'off', barcode: '4008400401621', portion: { name: '1 Becher', grams: 150 }, fav: true }],
+    recipes: [{ id: 'r1', name: 'Porridge', portions: 2, cookedGrams: 800, items: [{ foodId: 'f1', grams: 150 }, { foodId: '', grams: 5 }] }],
+    foodlog: [
+      { id: 'l1', day: '2026-11-29', at: 1, meal: 'breakfast', name: 'Skyr', ref: { type: 'food', id: 'f1' }, amount: 150, unit: 'g', kcal: 95, protein: 16.5, carbs: 6, fat: 0.3 },
+      { id: 'l2', day: 'kaputt', meal: 'x' },
+    ],
+  };
+  const parsed = parseBackup(serializeBackup(createBackup(data)));
+  assert.deepEqual(parsed.foods, [{ id: 'f1', name: 'Skyr', unit: 'g', source: 'off', kcal: 63, protein: 11, carbs: 4, fat: 0.2, barcode: '4008400401621', portion: { name: '1 Becher', grams: 150 }, fav: true }]);
+  assert.deepEqual(parsed.recipes[0].items, [{ foodId: 'f1', grams: 150 }]);
+  assert.equal(parsed.recipes[0].cookedGrams, 800);
+  assert.equal(parsed.foodlog.length, 1);
+  assert.equal(parsed.invalid, 1);
+  const merged = planBackupImport({ exercises: [], templates: [], workouts: [], measurements: [], foods: [{ id: 'f0', name: 'Reis' }], recipes: [], foodlog: [], settings: {} }, parsed, 'merge');
+  assert.deepEqual(merged.foods.map((f) => f.id), ['f0', 'f1']);
+  assert.equal(planBackupImport({ foods: [{ id: 'f0' }], settings: {} }, parsed, 'replace').foods.length, 1);
+});

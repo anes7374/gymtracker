@@ -1,0 +1,184 @@
+// Ernährung – Tagesansicht: Bilanz gegen das Ziel, Mahlzeiten, Bulk-Empfehlung,
+// Tagesbericht zum Kopieren.
+
+import { h, toast } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
+import { actionSheet, openSheet, promptDialog } from '../ui/sheets.js';
+import { navigate, refresh } from '../router.js';
+import * as repo from '../repo.js';
+import { bulkCard } from '../ui/bulk-card.js';
+import { amountSheet, amountText, totalsFor } from '../ui/food-ui.js';
+import { MEALS, daySummary, rescaleEntry, makeEntry, dailyTotals, averageLogged } from '../lib/nutrition.js';
+import { bulkAdvice, dailyWeights, rollingAverage } from '../lib/bulk.js';
+import { dailyReportText } from '../lib/daily-report.js';
+import { dayKey, startOfWeek, addDays } from '../lib/stats.js';
+import { fmtNum, fmtDate, parseNumber } from '../lib/format.js';
+
+export const todayKey = () => dayKey(Date.now());
+const fromKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12).getTime(); };
+
+export async function foodDayView(day = todayKey()) {
+  const isToday = day === todayKey();
+  const ts = fromKey(day);
+  const settings = await repo.settings();
+  const goals = settings.nutritionGoals;
+  const entries = await repo.logForDay(day);
+  const s = daySummary(entries, goals);
+  const body = h('div', { class: 'page food-day' });
+
+  // Tag wechseln
+  const go = (k) => navigate(k === todayKey() ? '/food' : '/food/day/' + k, { replace: true });
+  body.append(h('div', { class: 'cal-head day-head' },
+    h('button', { class: 'icon-btn', 'aria-label': 'Vorheriger Tag', onclick: () => go(dayKey(addDays(ts, -1))) }, icon('back')),
+    h('button', { class: 'cal-title', onclick: () => go(todayKey()) }, isToday ? 'Heute' : fmtDate(ts)),
+    h('button', { class: 'icon-btn', 'aria-label': 'Nächster Tag', disabled: isToday, onclick: () => go(dayKey(addDays(ts, 1))) }, icon('chevron'))));
+
+  body.append(summaryCard(s));
+
+  // Gewicht & Bulk (nur heute) – mit „Ziel übernehmen“
+  if (isToday) {
+    const ms = await repo.measurements();
+    const card = bulkCard(ms, settings.bulkRule, { compact: true });
+    if (card) {
+      body.append(card);
+      const a = bulkAdvice(ms, settings.bulkRule);
+      const applied = await repo.getMeta('bulkAppliedWeek', null);
+      if (a.kcal && applied !== a.week.start) {
+        const next = goals.kcal + a.kcal;
+        body.append(h('button', {
+          class: 'btn secondary block',
+          onclick: async () => {
+            await repo.setSetting('nutritionGoals', { ...goals, kcal: next });
+            await repo.setMeta('bulkAppliedWeek', a.week.start);
+            toast(`Kalorienziel: ${fmtNum(next, 0)} kcal`);
+            refresh();
+          },
+        }, icon('check', { size: 20 }), `Kalorienziel auf ${fmtNum(next, 0)} kcal setzen`));
+      } else if (a.kcal && applied === a.week.start) {
+        body.append(h('p', { class: 'muted small center' }, '✓ Kalorienziel für diese Woche schon angepasst.'));
+      }
+    }
+  }
+
+  // Mahlzeiten
+  for (const m of MEALS) {
+    const list = entries.filter((e) => e.meal === m.key);
+    const kcal = s.byMeal[m.key].kcal;
+    body.append(h('section', { class: 'card meal-card' },
+      h('div', { class: 'meal-head' },
+        h('h2', null, m.label),
+        h('span', { class: 'muted small' }, list.length ? `${fmtNum(kcal, 0)} kcal · P ${fmtNum(s.byMeal[m.key].protein, 0)} g` : ''),
+        h('button', { class: 'icon-btn add-btn', 'aria-label': `${m.label}: hinzufügen`, onclick: () => navigate(`/food/add/${day}/${m.key}`) }, icon('plus'))),
+      list.length
+        ? h('div', { class: 'meal-list' }, list.map((e) => h('button', { class: 'entry-row', onclick: () => entryMenu(e) },
+          h('span', { class: 'entry-text' }, h('strong', null, e.name), h('small', { class: 'muted' }, amountText(e.amount, e.unit))),
+          h('span', { class: 'entry-kcal' }, `${fmtNum(e.kcal, 0)}`, h('small', { class: 'muted' }, ` kcal · P ${fmtNum(e.protein, 0)}`)))))
+        : h('button', { class: 'meal-empty', onclick: () => navigate(`/food/add/${day}/${m.key}`) }, '+ hinzufügen')));
+  }
+
+  const actions = [h('button', { class: 'icon-btn', 'aria-label': 'Tagesbericht', onclick: () => reportSheet(day, ts, entries, s) }, icon('share'))];
+  return { title: 'Ernährung', tab: 'food', actions, body };
+}
+
+function summaryCard(s) {
+  const pct = (v, t) => Math.max(0, Math.min(100, t > 0 ? (v / t) * 100 : 0)) + '%';
+  const over = s.left.kcal < 0;
+  const bar = (label, key, unit) => h('div', { class: 'macro' },
+    h('div', { class: 'macro-top' }, h('span', null, label), h('span', { class: 'muted' }, `${fmtNum(s.total[key], 0)} / ${fmtNum(s.target[key], 0)} ${unit}`)),
+    h('div', { class: 'meter small' }, h('div', { class: 'meter-fill' + (s.total[key] > s.target[key] * 1.05 ? ' over' : s.total[key] >= s.target[key] * 0.95 ? ' met' : ''), style: { width: pct(s.total[key], s.target[key]) } })));
+  return h('section', { class: 'card kcal-card' },
+    h('div', { class: 'kcal-main' },
+      h('div', { class: 'kcal-big' },
+        h('span', { class: 'kcal-value' + (over ? ' over' : '') }, fmtNum(Math.abs(s.left.kcal), 0)),
+        h('span', { class: 'muted small' }, over ? 'kcal über dem Ziel' : 'kcal übrig')),
+      h('div', { class: 'kcal-side muted small' },
+        h('span', null, `Gegessen ${fmtNum(s.total.kcal, 0)}`),
+        h('span', null, `Ziel ${fmtNum(s.target.kcal, 0)}`))),
+    h('div', { class: 'meter' }, h('div', { class: 'meter-fill' + (over ? ' over' : ''), style: { width: pct(s.total.kcal, s.target.kcal) } })),
+    h('div', { class: 'macro-grid' }, bar('Protein', 'protein', 'g'), bar('Kohlenhydrate', 'carbs', 'g'), bar('Fett', 'fat', 'g')));
+}
+
+async function entryMenu(e) {
+  const choice = await actionSheet({
+    title: e.name,
+    message: `${amountText(e.amount, e.unit)} · ${fmtNum(e.kcal, 0)} kcal · P ${fmtNum(e.protein, 1)} g · KH ${fmtNum(e.carbs, 1)} g · F ${fmtNum(e.fat, 1)} g`,
+    items: [
+      { label: 'Menge ändern', value: 'amount', icon: 'edit' },
+      { label: 'Andere Mahlzeit', value: 'meal', icon: 'list' },
+      { label: 'Löschen', value: 'delete', icon: 'trash', danger: true },
+    ],
+  });
+  if (choice === 'amount') {
+    await editAmount(e);
+  } else if (choice === 'meal') {
+    const meal = await actionSheet({ title: 'Verschieben nach …', items: MEALS.filter((m) => m.key !== e.meal).map((m) => ({ label: m.label, value: m.key })) });
+    if (meal) { await repo.saveLogEntry({ ...e, meal }); refresh(); }
+  } else if (choice === 'delete') {
+    await repo.deleteLogEntry(e.id);
+    refresh();
+    toast(`${e.name} gelöscht`, { action: { label: 'Rückgängig', onClick: async () => { await repo.saveLogEntry(e); refresh(); } } });
+  }
+}
+
+/**
+ * Menge ändern. Gleiche Einheit: Nährwerte skalieren mit (der Schnappschuss
+ * bleibt). Neue Einheit: neu aus dem Lebensmittel/Rezept berechnen.
+ * Gibt es das Lebensmittel nicht mehr, nur eine Zahl abfragen.
+ */
+async function editAmount(e) {
+  const item = e.ref.type === 'recipe'
+    ? (await repo.recipes()).find((r) => r.id === e.ref.id)
+    : (await repo.foods()).find((f) => f.id === e.ref.id);
+  let res;
+  let totals = null;
+  if (item) {
+    totals = e.ref.type === 'recipe' ? await totalsFor(item) : null;
+    res = await amountSheet({ item, type: e.ref.type, totals, amount: e.amount, unit: e.unit, confirmLabel: 'Speichern' });
+  } else {
+    const v = parseNumber(await promptDialog({ title: 'Menge ändern', label: e.unit === 'portion' ? 'Portionen' : 'Gramm', value: String(e.amount).replace('.', ',') }));
+    res = v > 0 ? { amount: v, unit: e.unit } : null;
+  }
+  if (!res || (res.amount === e.amount && res.unit === e.unit)) return;
+  const next = res.unit === e.unit
+    ? rescaleEntry(e, res.amount)
+    : { ...makeEntry({ item, type: e.ref.type, totals, amount: res.amount, unit: res.unit, meal: e.meal, day: e.day, at: e.at, id: e.id }), name: e.name };
+  await repo.saveLogEntry(next);
+  refresh();
+}
+
+/** Tagesbericht: Text anzeigen, kopieren oder teilen. */
+async function reportSheet(day, ts, entries, summary) {
+  const settings = await repo.settings();
+  const ms = await repo.measurements();
+  const daily = dailyWeights(ms);
+  const todayW = daily.find((p) => dayKey(p.x) === day);
+  const avg = rollingAverage(daily).filter((p) => dayKey(p.x) <= day).pop();
+  const workouts = (await repo.workouts()).filter((w) => dayKey(w.startedAt) === day).reverse();
+  const prInfo = await repo.prInfo();
+  const weekStart = startOfWeek(ts);
+  const weekFood = averageLogged(dailyTotals(await repo.foodLog(), weekStart, ts));
+  const trainings = (await repo.workouts()).filter((w) => w.startedAt >= weekStart && w.startedAt < addDays(weekStart, 7)).length;
+  const text = dailyReportText({
+    day: ts, summary, entries,
+    weight: { today: todayW?.y ?? null, avg7: avg?.y ?? null },
+    advice: ms.length ? bulkAdvice(ms, settings.bulkRule, ts) : null,
+    workouts, nameOf: (id) => repo.exerciseName(id), prCount: (w) => prInfo.get(w.id)?.count || 0,
+    week: { trainings, loggedDays: weekFood.days, kcal: weekFood.kcal, protein: weekFood.protein },
+  });
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); toast('Kopiert – jetzt im Coach-Chat einfügen'); } catch { toast('Kopieren nicht möglich – Text markieren und kopieren'); }
+  };
+  const share = async () => {
+    if (!navigator.share) return copy();
+    try { await navigator.share({ text }); } catch (err) { if (err?.name !== 'AbortError') toast('Teilen fehlgeschlagen'); }
+  };
+  openSheet({
+    title: 'Tagesbericht',
+    full: true,
+    body: h('pre', { class: 'report-text' }, text),
+    footer: [
+      h('button', { class: 'btn secondary', onclick: share }, icon('share', { size: 20 }), 'Teilen'),
+      h('button', { class: 'btn primary', onclick: copy }, icon('copy', { size: 20 }), 'Kopieren'),
+    ],
+  });
+}

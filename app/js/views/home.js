@@ -13,7 +13,6 @@ import { plateaus } from '../lib/stats.js';
 import { fmtNum, fmtRelativeDay, fmtClock, count } from '../lib/format.js';
 import { SAMPLE_TEMPLATES } from '../lib/exercises-data.js';
 import { fatigueCard } from '../ui/insights.js';
-import { bulkCard } from '../ui/bulk-card.js';
 
 // Läuft die App in Safari statt als Home-Bildschirm-App? (Getrennte Daten!)
 const IS_IOS = typeof navigator !== 'undefined' &&
@@ -93,10 +92,6 @@ export async function homeView() {
       h('span', { class: 'stat-value' }, `${week.count} / ${weeklyGoal}`, week.count >= weeklyGoal ? ' ✓' : ''),
       h('div', { class: 'meter small' }, h('div', { class: 'meter-fill' + (week.count >= weeklyGoal ? ' met' : ''), style: { width: Math.min(100, (week.count / weeklyGoal) * 100) + '%' } }))),
     h('div', { class: 'stat' }, h('span', { class: 'stat-label' }, 'Volumen diese Woche'), h('span', { class: 'stat-value' }, fmtNum(week.volume, 0) + ' kg'))));
-
-  // Gewicht & Bulk-Empfehlung (nur wenn Gewichtsdaten da sind)
-  const bulk = bulkCard(await repo.measurements(), (await repo.settings()).bulkRule, { compact: true });
-  if (bulk) body.append(bulk);
 
   // Ermüdung: mehrere Übungen gleichzeitig schwächer (ausblendbar für 2 Wochen)
   const fatigue = await fatigueCard(workouts, { compact: true });

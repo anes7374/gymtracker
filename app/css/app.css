@@ -1107,3 +1107,86 @@ button.record { text-align: left; }
 .rule-label { font-size: 15px; }
 .rule-row .step-val { min-width: 92px; text-align: center; font-variant-numeric: tabular-nums; }
 .bulk-card .data-table td:first-child { white-space: nowrap; }
+
+/* ---------- Bereiche: Training / Ernährung ---------- */
+.area-switch {
+  display: inline-flex; gap: 2px; padding: 3px; margin-left: 4px; border-radius: 12px;
+  background: var(--surface-2);
+}
+[data-theme="light"] .topbar .area-switch { background: rgba(255, 255, 255, .12); }
+.area-btn {
+  width: 40px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+  color: var(--text-3);
+}
+.area-btn.active { background: var(--seg-active); color: var(--accent-text); box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
+[data-theme="light"] .topbar .area-btn { color: #aab4c3; }
+[data-theme="light"] .topbar .area-btn.active { background: rgba(255, 255, 255, .18); color: #fff; }
+/* Ernährung bekommt ein eigenes Akzent-Grün in der Tab-Leiste – man sieht sofort, wo man ist */
+.tabbar[data-area="food"] .tab.active { color: var(--success-text); }
+body[data-area="food"] .area-btn.active { color: var(--success-text); }
+[data-theme="light"] body[data-area="food"] .topbar .area-btn.active { color: #7ee2a8; }
+
+/* ---------- Ernährung: Tag ---------- */
+.center { text-align: center; }
+.day-head .cal-title { flex: 1; }
+.kcal-card { display: flex; flex-direction: column; gap: 12px; }
+.kcal-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.kcal-big { display: flex; flex-direction: column; }
+.kcal-value { font-size: 40px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.kcal-value.over { color: var(--danger-text); }
+.kcal-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
+.meter-fill.over { background: var(--danger-text); }
+.macro-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.macro { min-width: 0; }
+.macro-top { display: flex; flex-direction: column; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.macro-top .muted { font-weight: 500; font-size: 12px; }
+.meal-card { padding: 4px 0 6px; }
+.meal-head { display: flex; align-items: center; gap: 8px; padding: 4px 6px 2px 14px; }
+.meal-head h2 { margin: 0; font-size: 17px; flex: 1; }
+.add-btn { color: var(--accent-text); }
+.meal-list { display: flex; flex-direction: column; }
+.entry-row, .food-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 14px;
+  text-align: left; border-top: 1px solid var(--border);
+}
+.entry-row:active, .food-row:active { background: var(--surface-2); }
+.entry-text, .food-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.entry-text strong, .food-row-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.food-row-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-kcal { flex: none; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.meal-empty { width: 100%; min-height: 44px; padding: 0 14px; text-align: left; color: var(--text-3); font-weight: 600; }
+.report-text {
+  margin: 0; padding: 12px; border-radius: 12px; background: var(--surface-2);
+  white-space: pre-wrap; word-break: break-word; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* ---------- Ernährung: hinzufügen & Listen ---------- */
+.search-row { display: flex; gap: 8px; }
+.search-row .input { flex: 1; }
+.quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.quick-actions .chip { display: inline-flex; align-items: center; gap: 6px; }
+.food-list { display: flex; flex-direction: column; }
+.food-list.card { padding: 0; overflow: hidden; }
+.food-list.card .food-row:first-child { border-top: 0; }
+.food-list:not(.card) .food-row:first-child { border-top: 0; }
+.food-row.online { color: var(--accent-text); }
+.food-row.online strong { color: var(--accent-text); }
+
+/* ---------- Mengen-Sheet ---------- */
+.amount-row { display: flex; align-items: center; gap: 10px; }
+.amount-input { flex: 1; min-width: 0; text-align: center; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.amount-unit { flex: none; max-width: 30%; color: var(--text-2); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amount-preview { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 12px; background: var(--surface-2); font-variant-numeric: tabular-nums; }
+.amount-kcal { font-size: 20px; }
+
+/* ---------- Formular Lebensmittel ---------- */
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.form-warn { margin: 0; padding: 8px 10px; border-radius: 10px; background: rgba(217, 89, 38, .14); color: #f0a27f; }
+[data-theme="light"] .form-warn { color: #a8431a; }
+
+/* ---------- Rezept ---------- */
+.ingredient-row { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 14px; border-top: 1px solid var(--border); }
+.ingredient-row:first-child { border-top: 0; }
+.grams-input { width: 84px; flex: none; min-height: 42px; text-align: right; }
+.recipe-totals .info-row strong { font-variant-numeric: tabular-nums; text-align: right; }

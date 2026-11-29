@@ -11,6 +11,61 @@ let current = null;        // aktuelle View (für cleanup)
 let renderToken = 0;
 const listeners = new Set();
 
+// Zwei Bereiche mit eigener Tab-Leiste. „Mehr“ gehört zu beiden.
+const AREAS = {
+  train: {
+    label: 'Training', icon: 'dumbbell', home: '/',
+    tabs: [
+      ['train', '/', 'dumbbell', 'Training'],
+      ['history', '/history', 'history', 'Verlauf'],
+      ['progress', '/progress', 'chart', 'Fortschritt'],
+      ['exercises', '/exercises', 'list', 'Übungen'],
+      ['settings', '/settings', 'sliders', 'Mehr'],
+    ],
+  },
+  food: {
+    label: 'Ernährung', icon: 'apple', home: '/food',
+    tabs: [
+      ['food', '/food', 'apple', 'Heute'],
+      ['foods', '/foods', 'list', 'Lebensmittel'],
+      ['weight', '/body', 'scale', 'Gewicht'],
+      ['nstats', '/food/stats', 'chart', 'Statistik'],
+      ['settings', '/settings', 'sliders', 'Mehr'],
+    ],
+  },
+};
+const TAB_AREA = new Map();
+for (const [area, def] of Object.entries(AREAS)) for (const [id] of def.tabs) if (id !== 'settings') TAB_AREA.set(id, area);
+
+let area = (() => { try { return localStorage.getItem('gt-area') === 'food' ? 'food' : 'train'; } catch { return 'train'; } })();
+let builtArea = null;
+
+export const currentArea = () => area;
+export const areaHome = (a = area) => AREAS[a].home;
+
+function setArea(next) {
+  if (next === area && builtArea === area) return;
+  area = next;
+  try { localStorage.setItem('gt-area', area); } catch { /* privat/blockiert: egal */ }
+  buildTabbar();
+}
+
+/** In den anderen Bereich wechseln (startet dort auf der Hauptseite). */
+export function switchArea(next) {
+  setArea(next);
+  stack.length = 0;
+  navigate(AREAS[next].home);
+}
+
+function areaSwitch() {
+  return h('div', { class: 'area-switch', role: 'tablist', 'aria-label': 'Bereich' },
+    Object.entries(AREAS).map(([key, def]) => h('button', {
+      class: 'area-btn' + (key === area ? ' active' : ''), role: 'tab', 'aria-selected': String(key === area),
+      'aria-label': def.label, title: def.label,
+      onclick: () => { if (key !== area) switchArea(key); },
+    }, icon(def.icon, { size: 20 }))));
+}
+
 /**
  * Eine View-Funktion liefert ein Objekt:
  * { title, body, back?: Pfad|true, onBack?, actions?: [Elemente], tab?, hideTabbar?, cleanup? }
@@ -89,6 +144,8 @@ async function render({ keepScroll = false } = {}) {
 
   current?.cleanup?.();
   current = { ...view, path };
+  if (TAB_AREA.has(view.tab)) setArea(TAB_AREA.get(view.tab));
+  else if (builtArea !== area) buildTabbar();
 
   // Kopfzeile
   const left = document.querySelector('.topbar-left');
@@ -99,6 +156,8 @@ async function render({ keepScroll = false } = {}) {
       class: 'icon-btn back', 'aria-label': 'Zurück',
       onclick: () => (view.onBack ? view.onBack() : back(typeof view.back === 'string' ? view.back : '/')),
     }, icon('back'), view.backLabel ? h('span', null, view.backLabel) : null));
+  } else if (!view.hideTabbar) {
+    left.append(areaSwitch());
   }
   for (const a of view.actions || []) right.append(a);
   document.querySelector('.topbar-title').textContent = view.title || '';
@@ -115,18 +174,15 @@ async function render({ keepScroll = false } = {}) {
   for (const t of document.querySelectorAll('.tab')) {
     t.classList.toggle('active', t.dataset.tab === view.tab);
   }
+  document.body.dataset.area = area;
   for (const fn of listeners) fn(path, view);
 }
 
 export function buildTabbar() {
-  const tabs = [
-    ['train', '/', 'dumbbell', 'Training'],
-    ['history', '/history', 'history', 'Verlauf'],
-    ['progress', '/progress', 'chart', 'Fortschritt'],
-    ['exercises', '/exercises', 'list', 'Übungen'],
-    ['settings', '/settings', 'sliders', 'Mehr'],
-  ];
+  const tabs = AREAS[area].tabs;
+  builtArea = area;
   const nav = document.getElementById('tabbar');
+  nav.dataset.area = area;
   clear(nav);
   for (const [id, path, ic, label] of tabs) {
     nav.append(h('a', {

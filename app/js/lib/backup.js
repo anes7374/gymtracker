@@ -4,15 +4,15 @@
 import { parseNumber } from './format.js';
 
 export const BACKUP_FORMAT = 'gymtracker-backup';
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2; // 2: Ernährung (foods, recipes, foodlog)
 
 /** Erzeugt das Backup-Objekt aus allen Daten. */
-export function createBackup({ exercises = [], templates = [], workouts = [], settings = {}, measurements = [] }, now = Date.now()) {
+export function createBackup({ exercises = [], templates = [], workouts = [], settings = {}, measurements = [], foods = [], recipes = [], foodlog = [] }, now = Date.now()) {
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: new Date(now).toISOString(),
-    data: { exercises, templates, workouts, settings, measurements },
+    data: { exercises, templates, workouts, settings, measurements, foods, recipes, foodlog },
   };
 }
 
@@ -53,6 +53,51 @@ function cleanMeasurement(m) {
   const out = { id: m.id, date: num(m.date) };
   for (const k of MEASURE_KEYS) { const v = num(m[k]); if (v != null && v > 0) out[k] = v; }
   return Object.keys(out).length > 2 ? out : null;
+}
+
+const nonNeg = (v) => { const x = num(v); return x != null && x >= 0 ? x : null; };
+const MACRO_KEYS = ['kcal', 'protein', 'carbs', 'fat'];
+
+function cleanFood(f) {
+  if (!f || typeof f !== 'object' || !id(f.id) || !str(f.name).trim()) return null;
+  const out = { id: f.id, name: f.name.trim(), unit: f.unit === 'ml' ? 'ml' : 'g', source: str(f.source, 'custom') || 'custom' };
+  for (const k of MACRO_KEYS) out[k] = nonNeg(f[k]) ?? 0;
+  if (str(f.brand).trim()) out.brand = f.brand.trim();
+  if (str(f.barcode).trim()) out.barcode = f.barcode.trim();
+  if (f.portion && nonNeg(f.portion.grams) > 0) out.portion = { name: str(f.portion.name, 'Portion') || 'Portion', grams: nonNeg(f.portion.grams) };
+  if (f.fav) out.fav = true;
+  for (const k of ['createdAt', 'updatedAt']) if (num(f[k]) != null) out[k] = num(f[k]);
+  return out;
+}
+
+function cleanRecipe(r) {
+  if (!r || typeof r !== 'object' || !id(r.id) || !str(r.name).trim()) return null;
+  const out = {
+    id: r.id, name: r.name.trim(),
+    portions: nonNeg(r.portions) > 0 ? nonNeg(r.portions) : 1,
+    items: (Array.isArray(r.items) ? r.items : [])
+      .filter((x) => x && id(x.foodId) && nonNeg(x.grams) > 0)
+      .map((x) => ({ foodId: x.foodId, grams: nonNeg(x.grams) })),
+  };
+  if (nonNeg(r.cookedGrams) > 0) out.cookedGrams = nonNeg(r.cookedGrams);
+  if (r.fav) out.fav = true;
+  for (const k of ['createdAt', 'updatedAt']) if (num(r[k]) != null) out[k] = num(r[k]);
+  return out;
+}
+
+const MEAL_KEYS = new Set(['breakfast', 'lunch', 'dinner', 'snack']);
+function cleanLogEntry(e) {
+  if (!e || typeof e !== 'object' || !id(e.id) || !/^\d{4}-\d{2}-\d{2}$/.test(str(e.day))) return null;
+  const out = {
+    id: e.id, day: e.day, at: num(e.at) ?? Date.parse(e.day),
+    meal: MEAL_KEYS.has(e.meal) ? e.meal : 'snack',
+    name: str(e.name, 'Eintrag') || 'Eintrag',
+    ref: e.ref && id(e.ref.id) && (e.ref.type === 'food' || e.ref.type === 'recipe') ? { type: e.ref.type, id: e.ref.id } : { type: 'food', id: 'unbekannt' },
+    amount: nonNeg(e.amount) ?? 0,
+    unit: e.unit === 'portion' ? 'portion' : 'g',
+  };
+  for (const k of MACRO_KEYS) out[k] = nonNeg(e[k]) ?? 0;
+  return out;
 }
 
 function cleanExercise(e) {
@@ -144,6 +189,9 @@ export function parseBackup(text) {
   const ms = cleanList(obj.data.measurements, cleanMeasurement);
   const tp = cleanList(obj.data.templates, cleanTemplate);
   const wo = cleanList(obj.data.workouts, cleanWorkout);
+  const fd = cleanList(obj.data.foods, cleanFood);
+  const rc = cleanList(obj.data.recipes, cleanRecipe);
+  const fl = cleanList(obj.data.foodlog, cleanLogEntry);
   const settings = obj.data.settings && typeof obj.data.settings === 'object' && !Array.isArray(obj.data.settings)
     ? { ...obj.data.settings } : {};
   return {
@@ -153,7 +201,10 @@ export function parseBackup(text) {
     workouts: wo.ok,
     settings,
     measurements: ms.ok,
-    invalid: ex.invalid + tp.invalid + wo.invalid + ms.invalid,
+    foods: fd.ok,
+    recipes: rc.ok,
+    foodlog: fl.ok,
+    invalid: ex.invalid + tp.invalid + wo.invalid + ms.invalid + fd.invalid + rc.invalid + fl.invalid,
   };
 }
 
@@ -177,6 +228,9 @@ export function planBackupImport(current, incoming, mode, builtinIds = new Set()
       templates: incoming.templates,
       workouts: incoming.workouts,
       measurements: incoming.measurements || [],
+      foods: incoming.foods || [],
+      recipes: incoming.recipes || [],
+      foodlog: incoming.foodlog || [],
       settings: { ...current.settings, ...incoming.settings },
     };
   }
@@ -185,6 +239,9 @@ export function planBackupImport(current, incoming, mode, builtinIds = new Set()
     templates: mergeById(current.templates, incoming.templates),
     workouts: mergeById(current.workouts, incoming.workouts),
     measurements: mergeById(current.measurements || [], incoming.measurements || []),
+    foods: mergeById(current.foods || [], incoming.foods || []),
+    recipes: mergeById(current.recipes || [], incoming.recipes || []),
+    foodlog: mergeById(current.foodlog || [], incoming.foodlog || []),
     settings: current.settings,
   };
 }

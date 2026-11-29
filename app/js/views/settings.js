@@ -15,6 +15,7 @@ import { createBackup, serializeBackup, parseBackup, backupFileName } from '../l
 import { parseStrongCSV, planStrongImport } from '../lib/strong-csv.js';
 import { fmtClock, fmtNum, fmtDateShort, fmtRelativeDay, count, parseNumber } from '../lib/format.js';
 import { DEFAULT_BULK_RULE } from '../lib/bulk.js';
+import { DEFAULT_GOALS, carbsGoal } from '../lib/nutrition.js';
 
 const REST_PRESETS = [60, 90, 120, 150, 180, 240];
 
@@ -78,6 +79,35 @@ export async function settingsView() {
       h('span', null, 'Körpergewicht & Maße', h('small', { class: 'muted' }, bw ? `aktuell ${fmtNum(bw, 1)} kg` : 'noch nichts eingetragen')),
       icon('chevron', { size: 20, cls: 'muted' })),
     h('p', { class: 'muted small pad' }, 'Das Körpergewicht nutzt die App auch für unterstützte Übungen (effektive Last = Körpergewicht − Hilfe) – jeweils mit dem Gewicht zum Zeitpunkt des Trainings.')));
+
+  // --- Ernährungsziele --------------------------------------------------------------
+  const carbsInfo = h('p', { class: 'muted small', style: { margin: 0 } });
+  const showCarbs = (g) => { carbsInfo.textContent = `Kohlenhydrate ergeben sich aus dem Rest: ${carbsGoal(g)} g pro Tag.`; };
+  const goalRow = (key, label, step, lo, hi, unit) => {
+    const val = h('span', { class: 'step-val' }, `${(s.nutritionGoals || DEFAULT_GOALS)[key]} ${unit}`);
+    const set = async (dir) => {
+      const g = { ...DEFAULT_GOALS, ...(await repo.settings()).nutritionGoals };
+      const v = g[key] + dir * step;
+      if (v < lo || v > hi) return;
+      g[key] = v;
+      await repo.setSetting('nutritionGoals', g);
+      val.textContent = `${v} ${unit}`;
+      showCarbs(g);
+    };
+    return h('div', { class: 'rule-row' },
+      h('span', { class: 'rule-label' }, label),
+      h('div', { class: 'stepper' },
+        h('button', { class: 'step', 'aria-label': `${label} verringern`, onclick: () => set(-1) }, '−'),
+        val,
+        h('button', { class: 'step', 'aria-label': `${label} erhöhen`, onclick: () => set(1) }, '+')));
+  };
+  showCarbs({ ...DEFAULT_GOALS, ...s.nutritionGoals });
+  body.append(section('Ernährungsziele',
+    h('div', { class: 'setting-block' },
+      goalRow('kcal', 'Kalorien', 50, 1000, 6000, 'kcal'),
+      goalRow('protein', 'Protein', 5, 30, 400, 'g'),
+      goalRow('fat', 'Fett', 5, 20, 300, 'g'),
+      carbsInfo)));
 
   // --- Bulk-Regel -------------------------------------------------------------------
   const rule = { ...DEFAULT_BULK_RULE, ...s.bulkRule };

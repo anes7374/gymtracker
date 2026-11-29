@@ -5,6 +5,26 @@ Läuft komplett offline, ohne Account und ohne Server. Alle Daten bleiben auf de
 
 ## Funktionen
 
+Die App hat **zwei Bereiche** mit eigener Tab-Leiste; umgeschaltet wird oben links (Hantel / Apfel). Die App startet im zuletzt genutzten Bereich.
+
+### Ernährung
+
+- **Heute**: Kalorien übrig, Protein/KH/Fett gegen das Ziel, Mahlzeiten (Frühstück, Mittag, Abend, Snacks). Tage vor- und zurückblättern.
+- **Essen hinzufügen**: Suche in eigenen Lebensmitteln und Rezepten, „Zuletzt“ (mit der zuletzt gegessenen Menge), Favoriten,
+  „Wie gestern“ für eine ganze Mahlzeit. Menge in Gramm/ml oder Portionen, mit Vorschau der Nährwerte.
+- **Open Food Facts**: Online-Suche per Name oder Barcode-Nummer. Werte werden vor dem Speichern angezeigt und geprüft
+  (Warnung bei unplausiblen Angaben), danach liegen sie lokal und gehen auch offline.
+- **Rezepte**: Zutaten roh in Gramm, Portionen, optional Gewicht gekocht (dann auch in Gramm loggbar).
+- Jeder Eintrag speichert seine Nährwerte als Schnappschuss – spätere Änderungen an Rezepten verändern alte Tage nicht.
+- **Gewicht & Bulk**: Wochenschnitt vs. Vorwoche mit Empfehlung (+200 kcal / passt / −150 kcal, einstellbar);
+  das neue Kalorienziel lässt sich mit einem Tipp übernehmen (einmal pro Woche).
+- **Statistik**: Kalorien und Protein pro Tag gegen das Ziel, Schnitte über 7/30/90 Tage und ein **geschätzter
+  Erhaltungsbedarf** aus Essen und Gewichtsverlauf (ab 14 erfassten Tagen in 3 Wochen).
+- **Tagesbericht**: Gewicht, Essen, Training und Wochenbilanz als Text zum Kopieren/Teilen, z. B. in den Coach-Chat.
+- **Ziele** (Kalorien, Protein, Fett; KH = Rest) unter Mehr → Ernährungsziele.
+
+### Training
+
 - **Vorlagen**: unbegrenzt anlegen, bearbeiten, duplizieren, löschen, Reihenfolge ändern. Training aus Vorlage oder leer starten.
 - **Training loggen**: Sätze mit kg × Wiederholungen, Abhaken mit einem Tipp. Pro Übung „Letztes Mal: …“ und eine
   „Vorher“-Spalte (antippen = übernehmen). Die grauen Vorschläge in leeren Feldern sind die Werte des **gleichen Satzes vom letzten Mal** (nur bei
@@ -72,7 +92,7 @@ app/                    ← das ist die App (wird 1:1 veröffentlicht)
   js/active.js          laufendes Training (übersteht App-Neustart)
   js/timer.js           Pausentimer
   js/pwa.js             Service Worker, Update-Hinweis, persist()
-  js/lib/               reine Logik (getestet): calc, stats, analysis, split, templates, body, summary, strong-csv, backup, format, exercises-data
+  js/lib/               reine Logik (getestet): calc, stats, analysis, bulk, nutrition, daily-report, split, templates, body, summary, strong-csv, backup, format, exercises-data
   js/ui/                DOM-Helfer, Icons, Sheets, Übungsauswahl, Diagramm, Ziehen & Sortieren, Teilen-Bilder, Hinweiskarten
   js/views/             Bildschirme
 tests/                  Tests (node --test)
@@ -88,6 +108,10 @@ tools/                  build.mjs (Deploy), serve.mjs (lokal), make-icons.mjs
 | `templates` | `{id, name, order, exercises:[{exerciseId, sets}]}` |
 | `workouts` | `{id, name, templateId, startedAt, endedAt, notes, exercises:[{exerciseId, notes, sets:[{weight, reps, type?}]}]}` |
 | `meta` | Einstellungen, laufendes Training, Pausentimer (`endsAt`), Datum des letzten Backups |
+| `measurements` | Körpergewicht & Maße `{id, date, bodyweight?, bodyfat?, waist?, …}` |
+| `foods` | Lebensmittel, Nährwerte je 100 g/ml `{id, name, brand?, kcal, protein, carbs, fat, unit, portion?, barcode?, source, fav?}` |
+| `recipes` | `{id, name, portions, cookedGrams?, items:[{foodId, grams}], fav?}` |
+| `foodlog` | Ernährungstagebuch `{id, day, at, meal, name, ref:{type, id}, amount, unit, kcal, protein, carbs, fat}` |
 
 1RM, PRs und Volumen werden nicht gespeichert, sondern immer aus den Sätzen berechnet. Teure Auswertungen (Rekorde,
 Kraftindex, Ermüdung) werden im Speicher zwischengespeichert, bis sich die Trainings ändern – so bleibt die App auch

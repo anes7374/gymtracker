@@ -8,6 +8,7 @@ import { strengthIndex } from './lib/stats.js';
 import { latestMeasure, annotateBodyweight } from './lib/body.js';
 import { uid } from './lib/uid.js';
 import { DEFAULT_BULK_RULE } from './lib/bulk.js';
+import { DEFAULT_GOALS } from './lib/nutrition.js';
 
 export const DEFAULT_SETTINGS = {
   restSeconds: 120,   // Pausentimer in Sekunden (Standard)
@@ -21,6 +22,7 @@ export const DEFAULT_SETTINGS = {
   restByExercise: {}, // eigene Pausenzeit je Übung in Sekunden
   exerciseNotes: {},  // feste Notiz je Übung (z. B. Sitzeinstellung)
   bulkRule: { ...DEFAULT_BULK_RULE }, // Gewichtszunahme pro Woche -> Kalorien-Empfehlung
+  nutritionGoals: { ...DEFAULT_GOALS }, // kcal, Protein, Fett pro Tag (Kohlenhydrate = Rest)
   bodyweight: null,   // veraltet (vor Körpermaßen) – wird beim Start übernommen
 };
 
@@ -31,6 +33,9 @@ let exCache = null;   // Map id -> Übung
 let woCache = null;   // Array, absteigend nach Datum
 let tpCache = null;   // Array, nach Reihenfolge
 let msCache = null;   // Körpermaße, absteigend nach Datum
+let fdCache = null;   // Lebensmittel, nach Name
+let rcCache = null;   // Rezepte, nach Name
+let flCache = null;   // Ernährungstagebuch, neueste zuerst
 let settingsCache = null;
 
 export async function init() {
@@ -298,6 +303,73 @@ async function syncBodyweight() {
   await workouts();
 }
 
+// --- Ernährung ------------------------------------------------------------------
+
+const byName = (a, b) => collator.compare(a.name, b.name);
+
+export async function foods() {
+  if (!fdCache) fdCache = (await db.getAll('foods')).sort(byName);
+  return fdCache;
+}
+
+export async function saveFood(f) {
+  const { suspicious, ...rest } = f;
+  const item = { ...rest, id: f.id || uid(), createdAt: f.createdAt ?? Date.now(), updatedAt: Date.now() };
+  await db.put('foods', item);
+  fdCache = null;
+  return item;
+}
+
+export async function deleteFood(id) {
+  await db.del('foods', id);
+  fdCache = null;
+}
+
+/** In wie vielen Rezepten ein Lebensmittel vorkommt. */
+export async function foodUsage(id) {
+  return (await recipes()).filter((r) => r.items.some((it) => it.foodId === id)).length;
+}
+
+export async function recipes() {
+  if (!rcCache) rcCache = (await db.getAll('recipes')).sort(byName);
+  return rcCache;
+}
+
+export async function saveRecipe(r) {
+  const item = { ...r, id: r.id || uid(), createdAt: r.createdAt ?? Date.now(), updatedAt: Date.now() };
+  await db.put('recipes', item);
+  rcCache = null;
+  return item;
+}
+
+export async function deleteRecipe(id) {
+  await db.del('recipes', id);
+  rcCache = null;
+}
+
+export async function foodLog() {
+  if (!flCache) flCache = (await db.getAll('foodlog')).sort((a, b) => b.at - a.at);
+  return flCache;
+}
+
+export async function logForDay(day) {
+  return (await foodLog()).filter((e) => e.day === day).sort((a, b) => a.at - b.at);
+}
+
+export async function saveLogEntries(list) {
+  const items = list.map((e) => ({ ...e, id: e.id || uid() }));
+  await db.putMany('foodlog', items);
+  flCache = null;
+  return items;
+}
+
+export const saveLogEntry = async (e) => (await saveLogEntries([e]))[0];
+
+export async function deleteLogEntry(id) {
+  await db.del('foodlog', id);
+  flCache = null;
+}
+
 // --- Meta & Einstellungen ----------------------------------------------------
 
 export async function getMeta(key, fallback = null) {
@@ -342,6 +414,9 @@ export async function exportAll() {
     workouts: await workouts(),
     settings: await settings(),
     measurements: await measurements(),
+    foods: await foods(),
+    recipes: await recipes(),
+    foodlog: await foodLog(),
   };
 }
 
@@ -349,11 +424,11 @@ export async function exportAll() {
 export async function importBackup(incoming, mode) {
   const current = await exportAll();
   const next = planBackupImport(current, incoming, mode, BUILTIN_IDS);
-  await db.tx(['exercises', 'templates', 'workouts', 'meta', 'measurements'], 'readwrite', (s) => {
-    s.exercises.clear();
-    s.templates.clear();
-    s.workouts.clear();
-    s.measurements.clear();
+  await db.tx(['exercises', 'templates', 'workouts', 'meta', 'measurements', 'foods', 'recipes', 'foodlog'], 'readwrite', (s) => {
+    for (const name of ['exercises', 'templates', 'workouts', 'measurements', 'foods', 'recipes', 'foodlog']) s[name].clear();
+    for (const f of next.foods || []) s.foods.put(f);
+    for (const r of next.recipes || []) s.recipes.put(r);
+    for (const e of next.foodlog || []) s.foodlog.put(e);
     for (const e of BUILTIN_EXERCISES) s.exercises.put(e);
     for (const e of next.exercises) s.exercises.put(e);
     for (const t of next.templates) s.templates.put(t);
@@ -361,7 +436,7 @@ export async function importBackup(incoming, mode) {
     for (const m of next.measurements || []) s.measurements.put(m);
     s.meta.put({ key: 'settings', value: next.settings });
   });
-  exCache = woCache = tpCache = msCache = settingsCache = null;
+  exCache = woCache = tpCache = msCache = settingsCache = fdCache = rcCache = flCache = null;
   await init();
   return next;
 }
@@ -378,13 +453,9 @@ export async function importStrong(plan) {
 }
 
 export async function clearAll() {
-  await db.tx(['exercises', 'templates', 'workouts', 'meta', 'measurements'], 'readwrite', (s) => {
-    s.exercises.clear();
-    s.templates.clear();
-    s.workouts.clear();
-    s.meta.clear();
-    s.measurements.clear();
+  await db.tx(db.STORES, 'readwrite', (s) => {
+    for (const name of db.STORES) s[name].clear();
   });
-  exCache = woCache = tpCache = msCache = settingsCache = null;
+  exCache = woCache = tpCache = msCache = settingsCache = fdCache = rcCache = flCache = null;
   await init();
 }
