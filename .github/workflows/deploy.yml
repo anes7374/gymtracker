@@ -1,4 +1,11 @@
-# Bei jedem Push auf "main": Tests laufen lassen, Version stempeln, auf GitHub Pages veröffentlichen.
+# Bei jedem Push auf "main": Tests, Version stempeln, auf GitHub Pages veröffentlichen.
+#
+# Zwei Jobs: "build" (Tests + Paket hochladen) und "deploy" (veröffentlichen).
+# Früher lief beides in einem Job – dann startete der Deploy in derselben
+# Sekunde wie der Upload und fand das Paket manchmal noch nicht
+# ("No artifacts named github-pages were found"). Als eigener Job startet der
+# Deploy erst, wenn der Upload sicher abgeschlossen ist.
+# "deploy" hängt von "build" ab: ohne grüne Tests kein Deploy.
 name: Deploy auf GitHub Pages
 
 on:
@@ -11,20 +18,20 @@ permissions:
   pages: write
   id-token: write
 
+# Immer nur ein Deploy gleichzeitig. Ein laufender Deploy wird nicht
+# abgebrochen (sonst kann ein halb fertiger Lauf rot enden); wartende,
+# überholte Läufe verwirft GitHub automatisch zugunsten des neuesten.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
@@ -34,11 +41,18 @@ jobs:
       - name: Build (Version in sw.js stempeln)
         run: node tools/build.mjs
 
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
