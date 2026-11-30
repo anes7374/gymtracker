@@ -15,6 +15,8 @@ import { createBackup, serializeBackup, parseBackup, backupFileName } from '../l
 import { parseStrongCSV, planStrongImport } from '../lib/strong-csv.js';
 import { fmtClock, fmtNum, fmtDateShort, fmtRelativeDay, count, parseNumber } from '../lib/format.js';
 import { DEFAULT_BULK_RULE } from '../lib/bulk.js';
+import { DEFAULT_PI_URL } from '../lib/pi-sync.js';
+import { savePiConfig, piStatus, syncWeights, backupToPi } from '../pi.js';
 import { DEFAULT_GOALS, carbsGoal } from '../lib/nutrition.js';
 
 const REST_PRESETS = [60, 90, 120, 150, 180, 240];
@@ -171,6 +173,8 @@ export async function settingsView() {
   const backupInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: () => handleBackupFile(backupInput) });
   const strongInput = h('input', { type: 'file', accept: '.csv,text/csv,text/comma-separated-values,text/plain', hidden: true, onchange: () => handleStrongFile(strongInput) });
 
+  body.append(await piSection());
+
   body.append(section('Backup',
     h('p', { class: 'muted small pad' },
       lastBackupAt ? `Letztes Backup: ${fmtRelativeDay(lastBackupAt)} (${fmtDateShort(lastBackupAt)})` : 'Noch kein Backup erstellt.',
@@ -215,6 +219,41 @@ export async function settingsView() {
     h('button', { class: 'row-btn danger', onclick: deleteAll }, icon('trash'), h('span', null, 'Alle Daten löschen'))));
 
   return { title: 'Mehr', tab: 'settings', body };
+}
+
+/** Raspberry Pi: Adresse + Schlüssel, Verbindung testen, Gewichte holen, Backup senden. */
+async function piSection() {
+  const url = h('input', { class: 'input', type: 'url', inputmode: 'url', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: await repo.getMeta('piUrl', DEFAULT_PI_URL) });
+  const hasToken = !!(await repo.getMeta('piToken', ''));
+  const token = h('input', { class: 'input', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: hasToken ? '•••••• (gespeichert – leer lassen zum Behalten)' : 'Schlüssel vom Pi einfügen' });
+  const status = h('p', { class: 'muted small pad', 'aria-live': 'polite' });
+  const lastSync = await repo.getMeta('piLastSync', 0);
+  const lastBackup = await repo.getMeta('piLastBackup', 0);
+  const showTimes = (ls, lb) => [
+    ls ? `Gewichte zuletzt geholt: ${fmtRelativeDay(ls)}` : 'Gewichte noch nie geholt',
+    lb ? `Letztes Backup auf dem Pi: ${fmtRelativeDay(lb)}` : 'Noch kein Backup auf dem Pi',
+  ].join(' · ');
+  status.textContent = hasToken ? showTimes(lastSync, lastBackup) : 'Noch nicht eingerichtet.';
+  const run = async (label, fn) => {
+    status.textContent = label + ' …';
+    try { status.textContent = await fn(); } catch (err) { status.textContent = '⚠️ ' + err.message; }
+  };
+  const saveAndTest = () => run('Verbinde', async () => {
+    await savePiConfig({ url: url.value, token: token.value.trim() || null });
+    token.value = '';
+    const st = await piStatus();
+    return `✓ Verbunden (Dienst ${st.version}) · ${st.weights} Gewichte auf dem Pi · ${st.backups.length ? 'Backups vorhanden' : 'noch kein Backup'}`;
+  });
+  return section('Raspberry Pi',
+    h('div', { class: 'setting-block' },
+      h('p', { class: 'muted small', style: { margin: 0 } }, 'Holt dein Gewicht aus Apple Health (über den iOS-Kurzbefehl) und speichert automatisch ein Backup auf deinem Pi. Der Schlüssel bleibt nur auf diesem Gerät.'),
+      h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Adresse'), url),
+      h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Schlüssel'), token),
+      h('button', { class: 'btn primary block', onclick: saveAndTest }, 'Speichern & Verbindung testen'),
+      h('div', { class: 'quick-actions' },
+        h('button', { class: 'chip', onclick: () => run('Hole Gewichte', async () => { const n = await syncWeights(); return n ? `✓ ${n} neue Gewichte übernommen` : '✓ Keine neuen Gewichte'; }) }, icon('import', { size: 16 }), 'Gewichte holen'),
+        h('button', { class: 'chip', onclick: () => run('Sende Backup', async () => { const r = await backupToPi(); return `✓ Backup gespeichert (${Math.round(r.size / 1024)} KB)`; }) }, icon('share', { size: 16 }), 'Backup senden'))),
+    status);
 }
 
 function section(title, ...children) {

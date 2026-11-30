@@ -46,6 +46,11 @@ export function openDB() {
   return dbPromise;
 }
 
+/** Zeitpunkt der letzten Datenänderung (ms) oder 0. */
+export function lastChangeAt() {
+  try { return Number(localStorage.getItem('gt-last-change')) || 0; } catch { return 0; }
+}
+
 function reqToPromise(req) {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
@@ -72,7 +77,13 @@ export async function tx(storeNames, mode, fn) {
       reject(err);
       return;
     }
-    t.oncomplete = () => resolve(result);
+    t.oncomplete = () => {
+      // Zeitpunkt der letzten Datenänderung (für „Backup nur bei Änderungen“); meta zählt nicht
+      if (mode === 'readwrite' && names.some((n) => n !== 'meta')) {
+        try { localStorage.setItem('gt-last-change', String(Date.now())); } catch { /* egal */ }
+      }
+      resolve(result);
+    };
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error || new Error('Transaktion abgebrochen'));
   });

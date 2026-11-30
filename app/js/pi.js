@@ -1,0 +1,94 @@
+// Verbindung zum Raspberry Pi: Gewichte aus Apple Health abholen, Backups senden.
+// Adresse und Schlüssel liegen im meta-Speicher (NICHT im Backup – der Schlüssel
+// soll nicht mit einer Backup-Datei herumwandern).
+
+import * as repo from './repo.js';
+import { refresh, currentPath } from './router.js';
+import { toast } from './ui/dom.js';
+import { DEFAULT_PI_URL, SYNC_INTERVAL, normalizePiUrl, weightsToMeasurements, backupDue } from './lib/pi-sync.js';
+import { createBackup, serializeBackup } from './lib/backup.js';
+
+/** { url, token } oder null, wenn nicht eingerichtet. */
+export async function piConfig() {
+  const url = normalizePiUrl(await repo.getMeta('piUrl', DEFAULT_PI_URL));
+  const token = await repo.getMeta('piToken', '');
+  return url && token ? { url, token } : null;
+}
+
+export async function savePiConfig({ url, token }) {
+  const u = normalizePiUrl(url);
+  if (!u) throw new Error('Bitte eine https-Adresse eingeben.');
+  await repo.setMeta('piUrl', u);
+  if (token != null) await repo.setMeta('piToken', String(token).trim());
+}
+
+async function call(cfg, path, { method = 'GET', body = null, timeout = 20000 } = {}) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeout);
+  try {
+    const res = await fetch(cfg.url + path, {
+      method, body, signal: ctrl.signal,
+      headers: { Authorization: `Bearer ${cfg.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    });
+    if (res.status === 401) throw Object.assign(new Error('Schlüssel falsch'), { code: 'auth' });
+    if (!res.ok) throw new Error(`Pi antwortet mit ${res.status}`);
+    return res.json();
+  } catch (err) {
+    if (err.name === 'AbortError') throw Object.assign(new Error('Pi antwortet nicht (Zeitüberschreitung)'), { code: 'offline' });
+    if (err instanceof TypeError) throw Object.assign(new Error(navigator.onLine === false ? 'Keine Internetverbindung' : 'Pi nicht erreichbar'), { code: 'offline' });
+    throw err;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** Verbindung prüfen: Status des Pi. */
+export async function piStatus() {
+  const cfg = await piConfig();
+  if (!cfg) throw new Error('Noch nicht eingerichtet');
+  return call(cfg, '/status');
+}
+
+/** Neue Gewichte vom Pi holen und speichern. Rückgabe: Anzahl neu/geändert. */
+export async function syncWeights() {
+  const cfg = await piConfig();
+  if (!cfg) return 0;
+  const since = await repo.getMeta('piWeightsSince', 0);
+  const data = await call(cfg, `/weights?since=${since}`);
+  const { put } = weightsToMeasurements(data.entries || [], await repo.measurements());
+  if (put.length) await repo.saveMeasurements(put);
+  await repo.setMeta('piWeightsSince', data.now);
+  await repo.setMeta('piLastSync', Date.now());
+  return put.length;
+}
+
+/** Komplettes Backup an den Pi senden. */
+export async function backupToPi() {
+  const cfg = await piConfig();
+  if (!cfg) throw new Error('Noch nicht eingerichtet');
+  const text = serializeBackup(createBackup(await repo.exportAll()));
+  const r = await call(cfg, '/backup', { method: 'POST', body: text, timeout: 60000 });
+  await repo.setMeta('piLastBackup', Date.now());
+  return r;
+}
+
+let lastAuto = 0;
+/**
+ * Im Hintergrund: Gewichte holen (höchstens alle 5 min) und – wenn fällig –
+ * Backup senden. Fehler bleiben still (offline ist normal), nur Neues wird gemeldet.
+ */
+export async function autoPi({ force = false } = {}) {
+  if (!force && Date.now() - lastAuto < SYNC_INTERVAL) return;
+  lastAuto = Date.now();
+  if (!(await piConfig())) return;
+  try {
+    const n = await syncWeights();
+    if (n) {
+      toast(`${n === 1 ? '1 Gewicht' : `${n} Gewichte`} aus Apple Health übernommen`);
+      if (/^\/(food|body)/.test(currentPath())) refresh();
+    }
+  } catch { /* offline oder Pi aus – nächstes Mal */ }
+  try {
+    if (backupDue({ lastBackupAt: await repo.getMeta('piLastBackup', 0), lastChangeAt: repo.lastChangeAt() })) await backupToPi();
+  } catch { /* nächstes Mal */ }
+}

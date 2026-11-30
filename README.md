@@ -110,6 +110,16 @@ Die App hat **zwei Bereiche** mit eigener Tab-Leiste; umgeschaltet wird oben lin
 - Markenprodukte: Open Food Facts (openfoodfacts.org), Open Database License (ODbL).
 - Barcode-Erkennung: zxing-wasm 3.1.6 (MIT-Lizenz, `app/vendor/zxing/`).
 
+## Raspberry Pi (optional)
+
+Ein kleiner Dienst auf einem Raspberry Pi (`server/`, ohne Abhängigkeiten, systemd) nimmt Gewichte vom iOS-Kurzbefehl
+(Apple Health) an und hebt Backups auf. Erreichbar über Tailscale Funnel per HTTPS, geschützt mit einem Schlüssel.
+
+- `POST /weight` – Kurzbefehl schickt Messungen (Text „Datum;kg“ je Zeile oder JSON)
+- `GET /weights?since=` – App holt neue Messungen (beim Start und beim Zurückkehren in die App)
+- `POST /backup`, `GET /backup/latest` – automatisches Backup (höchstens alle 12 h, nur bei Änderungen; 30 werden aufgehoben)
+- In der App: Mehr → Raspberry Pi (Adresse + Schlüssel; der Schlüssel liegt nur auf dem Gerät, nicht im Backup)
+
 ## Technik – und warum so
 
 **Vanilla JavaScript mit ES-Modulen, ohne Build-Schritt.** Safari auf iOS kann ES-Module nativ. Ohne Bundler gibt es

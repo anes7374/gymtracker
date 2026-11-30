@@ -286,6 +286,19 @@ export async function saveMeasurement(m) {
   return item;
 }
 
+/** Mehrere Messungen auf einmal (z. B. vom Pi) – nur einmal neu rechnen. */
+export async function saveMeasurements(list) {
+  if (!list.length) return [];
+  const items = list.map((m) => ({ ...m, id: m.id || uid() }));
+  await db.putMany('measurements', items);
+  msCache = null;
+  await measurements();
+  await syncBodyweight();
+  return items;
+}
+
+export const lastChangeAt = () => db.lastChangeAt();
+
 export async function deleteMeasurement(id) {
   await db.del('measurements', id);
   msCache = null;
