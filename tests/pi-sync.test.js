@@ -35,6 +35,7 @@ test('weightsToMeasurements: neue übernehmen, Doppelte und Handeinträge übers
 test('backupDue: nur bei Änderungen und frühestens nach dem Intervall', () => {
   const H = 3600000;
   assert.equal(backupDue({ lastBackupAt: 0, lastChangeAt: 5, now: 10 * H }), true);
+  assert.equal(backupDue({ lastBackupAt: 0, lastChangeAt: 0, now: 10 * H }), true); // erstes Backup immer
   assert.equal(backupDue({ lastBackupAt: 10 * H, lastChangeAt: 11 * H, now: 13 * H }), false); // zu früh
   assert.equal(backupDue({ lastBackupAt: 10 * H, lastChangeAt: 11 * H, now: 23 * H }), true);
   assert.equal(backupDue({ lastBackupAt: 10 * H, lastChangeAt: 9 * H, now: 40 * H }), false);  // nichts geändert

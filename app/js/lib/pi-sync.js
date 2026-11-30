@@ -46,8 +46,11 @@ export function weightsToMeasurements(entries, existing) {
   return { put, unchanged };
 }
 
-/** Ist ein automatisches Backup fällig? (Nur wenn sich seit dem letzten etwas geändert hat.) */
+/**
+ * Ist ein automatisches Backup fällig? Noch nie gesichert -> sofort. Sonst nur,
+ * wenn sich seit dem letzten Backup etwas geändert hat und das Intervall um ist.
+ */
 export function backupDue({ lastBackupAt = 0, lastChangeAt = 0, now = Date.now(), interval = BACKUP_INTERVAL }) {
-  if (!(lastChangeAt > lastBackupAt)) return false;
-  return !lastBackupAt || now - lastBackupAt >= interval; // noch nie gesichert -> sofort
+  if (!lastBackupAt) return true;
+  return lastChangeAt > lastBackupAt && now - lastBackupAt >= interval;
 }
