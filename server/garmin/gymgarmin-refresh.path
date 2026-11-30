@@ -1,0 +1,10 @@
+[Unit]
+Description=GymTracker: Garmin sofort abholen, wenn die App es anfordert
+
+[Path]
+# Der Dienst (DynamicUser) schreibt diese Datei bei POST /garmin/refresh
+PathModified=/var/lib/private/gymtracker/garmin-refresh.request
+Unit=gymgarmin.service
+
+[Install]
+WantedBy=multi-user.target

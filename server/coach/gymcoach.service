@@ -7,6 +7,8 @@ Wants=network-online.target
 Type=oneshot
 TimeoutStartSec=360
 EnvironmentFile=/etc/gymtracker/env
+# Vorher frische Garmin-Werte holen (Schritte), Fehler dabei sind egal ('-')
+ExecStartPre=-+/bin/systemctl start gymgarmin.service
 ExecStart=/bin/sh /opt/gymtracker/coach/run-coach.sh
 DynamicUser=yes
 NoNewPrivileges=yes

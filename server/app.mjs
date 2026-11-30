@@ -12,7 +12,7 @@ import { normalizeGarminDay, mergeGarmin, garminSince, normalizeFetchStatus } fr
 import { COACH_DEFAULTS, localDay, payloadProblem, storePayload, freshenPayload, askCoach, storeReply, sendTelegram, applyNotes } from './lib/coach.mjs';
 import { generateVapidKeys, cleanSubscription, sendPush } from './lib/webpush.mjs';
 
-export const VERSION = '1.5.0';
+export const VERSION = '1.6.0';
 const MAX_BODY = 25 * 1024 * 1024; // Backups können ein paar MB groß werden
 
 function tokenOk(header, token) {
@@ -221,6 +221,23 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
         }
         if (body?.status) await store.writeJSON('garmin-status.json', normalizeFetchStatus(body.status, now()));
         reply(200, { ok: true, received: days.length, added, changed });
+        return;
+      }
+
+      // Sofort bei Garmin nachfragen lassen: schreibt eine Anforderungs-Datei,
+      // auf die systemd (gymgarmin-refresh.path) mit einem Abholen reagiert.
+      // minAge: nicht öfter als so (ms) – schont Garmin (mind. 60 s).
+      if (req.method === 'POST' && url.pathname === '/garmin/refresh') {
+        let body = {};
+        const raw = await readBody(req, 4096);
+        if (raw.trim()) { try { body = JSON.parse(raw); } catch { reply(400, { error: 'Ungültiges JSON' }); return; } }
+        const minAge = Math.max(60000, Number(body.minAge) || 60000);
+        const status = await store.readJSON('garmin-status.json', null);
+        const last = await store.readJSON('garmin-refresh.request', null);
+        const lastAt = Math.max(status?.at || 0, last?.at || 0);
+        if (now() - lastAt < minAge) { reply(200, { ok: true, requested: false, statusAt: status?.at || 0 }); return; }
+        await store.writeJSON('garmin-refresh.request', { at: now() });
+        reply(200, { ok: true, requested: true, statusAt: status?.at || 0 });
         return;
       }
 

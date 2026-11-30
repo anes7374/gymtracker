@@ -2,9 +2,11 @@
 // die Antwort per Telegram schicken. Der Claude-Client und fetch werden
 // hereingereicht – so lässt sich alles ohne Netz testen.
 
+// Sonnet 5.5 mit geringer Denktiefe: ca. 2 Cent pro Bericht, Qualität im Vergleich
+// mit Opus kaum schlechter (getestet am 30.11.2026). Umstellbar über COACH_MODEL/COACH_EFFORT.
 export const COACH_DEFAULTS = {
-  model: 'claude-opus-5-5',
-  effort: 'medium',
+  model: 'claude-sonnet-5-5',
+  effort: 'low',
   maxTokens: 16000,
 };
 export const KEEP_PAYLOAD_DAYS = 21;
@@ -87,6 +89,9 @@ export function buildUserMessage(payload, previous = [], notes = []) {
   ].join('\n');
 }
 
+/** Serverseitige Ausweichmodelle bei Ablehnung: nur bei diesen Modellen verfügbar. */
+export const supportsFallback = (model) => /^claude-(opus-5-5|opus-5|sonnet-5-5|fable-5-[12])$/.test(model);
+
 /**
  * Claude fragen. client: Anthropic-SDK-Client (oder Attrappe im Test).
  * Rückgabe: { text, model, stopReason, usage }
@@ -96,8 +101,8 @@ export async function askCoach({ client, system, payload, previous = [], notes =
     model,
     max_tokens: maxTokens,
     // Lehnt das Modell ab, springt serverseitig automatisch ein passendes Modell ein
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
+    // (gibt es nur bei Opus/Sonnet/Fable, nicht bei Haiku)
+    ...(supportsFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
     output_config: { effort, format: { type: 'json_schema', schema: COACH_SCHEMA } },
     system,
     messages: [{ role: 'user', content: buildUserMessage(payload, previous, notes) }],

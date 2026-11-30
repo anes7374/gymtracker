@@ -98,3 +98,30 @@ test('HTTP: Abholskript schickt, App holt ab, Status sichtbar', async (t) => {
   assert.equal(status.garminDays, 1);
   assert.equal(status.garmin.ok, false);
 });
+
+test('HTTP: /garmin/refresh – Anforderung schreiben, aber nicht öfter als minAge', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'gympi-refresh-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const token = 'r'.repeat(40);
+  let clock = 10_000_000;
+  const { server } = await createApp({ dataDir: dir, token, now: () => clock });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = async (body) => (await fetch(base + '/garmin/refresh', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })).json();
+  const { readFile } = await import('node:fs/promises');
+
+  let r = await post({});
+  assert.deepEqual(r, { ok: true, requested: true, statusAt: 0 });
+  assert.equal(JSON.parse(await readFile(join(dir, 'garmin-refresh.request'), 'utf8')).at, clock);
+  clock += 30_000;
+  assert.equal((await post({})).requested, false);            // unter 60 s: nicht nochmal
+  clock += 40_000;
+  assert.equal((await post({})).requested, true);             // nach 70 s wieder
+  // Abholskript meldet sich -> statusAt zählt mit
+  await fetch(base + '/garmin', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ days: [], status: { kind: 'ok' } }) });
+  clock += 61_000;
+  r = await post({ minAge: 15 * 60_000 });
+  assert.equal(r.requested, false);                           // Abholen war gerade erst
+  assert.equal(r.statusAt, clock - 61_000);
+});

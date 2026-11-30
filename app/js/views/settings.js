@@ -255,8 +255,8 @@ async function piSection() {
       h('button', { class: 'btn primary block', onclick: saveAndTest }, 'Speichern & Verbindung testen'),
       h('div', { class: 'quick-actions' },
         h('button', { class: 'chip', onclick: () => run('Hole Gewichte', async () => { const n = await syncWeights(); return n ? `✓ ${n} neue Gewichte übernommen` : '✓ Keine neuen Gewichte'; }) }, icon('import', { size: 16 }), 'Gewichte holen'),
-        h('button', { class: 'chip', onclick: () => run('Hole Garmin-Daten', async () => {
-          const g = await syncGarmin();
+        h('button', { class: 'chip', onclick: () => run('Frage bei Garmin nach (bis zu 45 s)', async () => {
+          const g = await syncGarmin({ refresh: true, wait: true });
           const problem = g.status && !g.status.ok ? ` · ⚠️ ${g.status.message || 'Abholen auf dem Pi fehlgeschlagen'}` : '';
           return (g.count ? `✓ ${g.count} Garmin-Tage übernommen` : '✓ Keine neuen Garmin-Daten') + problem;
         }) }, icon('import', { size: 16 }), 'Garmin holen'),

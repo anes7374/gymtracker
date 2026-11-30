@@ -79,9 +79,20 @@ export async function syncWeights() {
  * Garmin-Tageswerte (Schlaf, HRV, Ruhepuls, Schritte) vom Pi holen.
  * Rückgabe: { count, status } – status = Meldung des Abholskripts (z. B. Anmeldung abgelaufen).
  */
-export async function syncGarmin() {
+export async function syncGarmin({ refresh = false, wait = false, minAge = 60000 } = {}) {
   const cfg = await piConfig();
   if (!cfg) return { count: 0, status: null };
+  if (refresh) {
+    // Pi soll sofort bei Garmin nachfragen; mit wait warten, bis er fertig ist (max. 45 s)
+    const r = await call(cfg, '/garmin/refresh', { method: 'POST', body: JSON.stringify({ minAge }) });
+    if (r.requested && wait) {
+      for (let i = 0; i < 15; i++) {
+        await new Promise((res) => setTimeout(res, 3000));
+        const st = await call(cfg, '/garmin?since=' + Date.now());
+        if ((st.status?.at || 0) > r.statusAt) break;
+      }
+    }
+  }
   const since = await repo.getMeta('piGarminSince', 0);
   const data = await call(cfg, `/garmin?since=${since}`);
   const days = (data.days || []).filter((d) => d && /^\d{4}-\d{2}-\d{2}$/.test(d.day));
@@ -123,8 +134,13 @@ export async function autoPi({ force = false } = {}) {
     }
   } catch { /* offline oder Pi aus – nächstes Mal */ }
   try {
-    const g = await syncGarmin();
+    // Beim Öffnen: höchstens alle 15 min frisch bei Garmin nachfragen lassen,
+    // nicht darauf warten – das Ergebnis holt ein zweiter Abgleich kurz danach.
+    const g = await syncGarmin({ refresh: true, minAge: 15 * 60000 });
     if (g.count && /^\/($|food|body|home)/.test(currentPath())) refresh();
+    setTimeout(() => {
+      syncGarmin().then((x) => { if (x.count && /^\/($|food|body|home)/.test(currentPath())) refresh(); }).catch(() => {});
+    }, 30000);
   } catch { /* nächstes Mal */ }
   try {
     await pushCoachPayload();

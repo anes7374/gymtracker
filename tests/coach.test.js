@@ -74,9 +74,9 @@ test('askCoach: Anfrage an Claude, Text heraus, Ablehnung als Fehler', async () 
   const r = await askCoach({ client: c, system: 'Du bist Coach.', payload: P() });
   assert.equal(r.text, 'Gut gemacht. Morgen: 190 g Protein.');
   const req = c.calls[0];
-  assert.equal(req.model, 'claude-opus-5-5');
+  assert.equal(req.model, 'claude-sonnet-5-5');
   assert.equal(req.system, 'Du bist Coach.');
-  assert.deepEqual(req.output_config, { effort: 'medium', format: { type: 'json_schema', schema: COACH_SCHEMA } });
+  assert.deepEqual(req.output_config, { effort: 'low', format: { type: 'json_schema', schema: COACH_SCHEMA } });
   assert.equal(req.fallbacks, 'default');
   assert.deepEqual(req.betas, ['server-side-fallback-2026-07-01']);
   assert.equal(req.thinking, undefined);
@@ -262,4 +262,14 @@ test('HTTP: Merkliste – Coach schreibt Notizen, nächster Bericht bekommt sie,
 
   // Löschen von Hand
   assert.equal((await post('/coach/notes/delete', { id: 'gibts-nicht' })).body.removed, 0);
+});
+
+test('askCoach: Ausweichmodelle nur bei Modellen, die sie kennen (nicht bei Haiku)', async () => {
+  const c = fakeClient(JSON.stringify({ bericht: 'ok', merken: [], erledigt: [] }));
+  await askCoach({ client: c, system: 's', payload: P(), model: 'claude-haiku-5-5', effort: 'low' });
+  await askCoach({ client: c, system: 's', payload: P(), model: 'claude-sonnet-5-5' });
+  assert.equal(c.calls[0].fallbacks, undefined);
+  assert.equal(c.calls[0].betas, undefined);
+  assert.equal(c.calls[0].output_config.effort, 'low');
+  assert.equal(c.calls[1].fallbacks, 'default');
 });
