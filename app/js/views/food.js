@@ -20,6 +20,8 @@ import { dayKey, startOfWeek, addDays } from '../lib/stats.js';
 import { fmtNum, fmtDate, parseNumber } from '../lib/format.js';
 
 export const todayKey = () => dayKey(Date.now());
+/** So weit im Voraus kann man eintragen (z. B. Essen vorplanen). */
+export const PLAN_AHEAD_DAYS = 7;
 const fromKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12).getTime(); };
 
 export async function foodDayView(day = todayKey()) {
@@ -33,10 +35,13 @@ export async function foodDayView(day = todayKey()) {
 
   // Tag wechseln
   const go = (k) => navigate(k === todayKey() ? '/food' : '/food/day/' + k, { replace: true });
+  const lastDay = dayKey(addDays(fromKey(todayKey()), PLAN_AHEAD_DAYS));
+  const tomorrow = dayKey(addDays(fromKey(todayKey()), 1));
+  const title = isToday ? 'Heute' : day === tomorrow ? 'Morgen' : fmtDate(ts);
   body.append(h('div', { class: 'cal-head day-head' },
     h('button', { class: 'icon-btn', 'aria-label': 'Vorheriger Tag', onclick: () => go(dayKey(addDays(ts, -1))) }, icon('back')),
-    h('button', { class: 'cal-title', onclick: () => go(todayKey()) }, isToday ? 'Heute' : fmtDate(ts)),
-    h('button', { class: 'icon-btn', 'aria-label': 'Nächster Tag', disabled: isToday, onclick: () => go(dayKey(addDays(ts, 1))) }, icon('chevron'))));
+    h('button', { class: 'cal-title', onclick: () => go(todayKey()) }, title),
+    h('button', { class: 'icon-btn', 'aria-label': 'Nächster Tag', disabled: day >= lastDay, onclick: () => go(dayKey(addDays(ts, 1))) }, icon('chevron'))));
 
   body.append(summaryCard(s));
 
