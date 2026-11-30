@@ -1,0 +1,10 @@
+[Unit]
+Description=GymTracker: KI-Coach am Abend (21:45, Nachzügler 23:30)
+
+[Timer]
+OnCalendar=*-*-* 21:45
+OnCalendar=*-*-* 23:30
+Persistent=false
+
+[Install]
+WantedBy=timers.target

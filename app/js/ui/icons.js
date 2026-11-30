@@ -35,6 +35,7 @@ const PATHS = {
   scale: ['M4 4h16v16H4z', 'M8 10.5a4 4 0 0 1 8 0', 'M12 10.5l1.6-2.2'],
   star: ['M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z'],
   barcode: ['M4 6v12M7 6v12M10.5 6v12M13 6v12M17 6v12M20 6v12'],
+  chat: ['M4 5h16v11H9l-5 4z', 'M8 9.5h8M8 12.5h5'],
 };
 
 export function icon(name, { size = 24, cls = '' } = {}) {

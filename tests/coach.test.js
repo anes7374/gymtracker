@@ -1,0 +1,183 @@
+// Tests: KI-Coach auf dem Pi (ohne Netz – Claude und Telegram sind Attrappen).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { payloadProblem, storePayload, freshenPayload, buildUserMessage, askCoach, storeReply, splitTelegram, sendTelegram, localDay, KEEP_PAYLOAD_DAYS } from '../server/lib/coach.mjs';
+import { createApp } from '../server/app.mjs';
+
+const P = (datum = '2026-12-01', extra = {}) => ({
+  modus: 'TAG', datum, wochentag: 'Dienstag',
+  schlaf: { score: 80, schritte: 4000, aktive_kcal: 200, stress_schnitt: 25 },
+  letzte_7_tage: [{ datum, schritte: 4000 }],
+  ...extra,
+});
+
+function fakeClient(text = 'Gut gemacht. Morgen: 190 g Protein.', { stop = 'end_turn' } = {}) {
+  const calls = [];
+  return {
+    calls,
+    beta: { messages: { create: async (req) => { calls.push(req); return { model: req.model, stop_reason: stop, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text }], usage: { input_tokens: 900, output_tokens: 120 } }; } } },
+  };
+}
+
+function fakeTelegram() {
+  const sent = [];
+  const fn = async (url, opts) => { sent.push({ url, body: JSON.parse(opts.body) }); return { ok: true, status: 200 }; };
+  return { sent, fn };
+}
+
+test('payloadProblem', () => {
+  assert.equal(payloadProblem(P()), null);
+  assert.equal(payloadProblem(null), 'Kein Datenpaket');
+  assert.equal(payloadProblem({ ...P(), datum: '1.12.' }), 'Datum fehlt');
+  assert.equal(payloadProblem({ ...P(), modus: 'X' }), 'Modus fehlt');
+  assert.equal(payloadProblem({ ...P(), gross: 'x'.repeat(400 * 1024) }), 'Datenpaket zu groß');
+});
+
+test('storePayload: je Tag das neueste, alte Tage fallen weg', () => {
+  let m = {};
+  for (let i = 1; i <= KEEP_PAYLOAD_DAYS + 3; i++) m = storePayload(m, P(`2026-11-${String(i).padStart(2, '0')}`), i);
+  assert.equal(Object.keys(m).length, KEEP_PAYLOAD_DAYS);
+  assert.ok(!m['2026-11-01']);
+  m = storePayload(m, P('2026-11-24', { neu: true }), 99);
+  assert.equal(m['2026-11-24'].at, 99);
+  assert.equal(m['2026-11-24'].payload.neu, true);
+});
+
+test('freshenPayload: Schritte vom Pi, Original bleibt unverändert', () => {
+  const p = P();
+  const f = freshenPayload(p, [{ day: '2026-12-01', steps: 7600, activeKcal: 400, stress: 30 }]);
+  assert.equal(f.schlaf.schritte, 7600);
+  assert.equal(f.schlaf.aktive_kcal, 400);
+  assert.equal(f.letzte_7_tage[0].schritte, 7600);
+  assert.equal(p.schlaf.schritte, 4000);
+  assert.equal(freshenPayload(p, [{ day: '2026-11-30', steps: 1 }]), p);
+  assert.equal(freshenPayload({ ...P(), schlaf: null }, [{ day: '2026-12-01', steps: 5 }]).letzte_7_tage[0].schritte, 5);
+});
+
+test('buildUserMessage: Daten + höchstens 3 frühere Antworten, keine vom selben Tag', () => {
+  const prev = ['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01'].map((day) => ({ day, text: 'Antwort ' + day }));
+  const msg = buildUserMessage(P(), prev);
+  assert.match(msg, /Dienstag 2026-12-01/);
+  assert.match(msg, /Tagesbericht/);
+  assert.doesNotMatch(msg, /Antwort 2026-11-27/);
+  assert.match(msg, /Antwort 2026-11-30/);
+  assert.doesNotMatch(msg, /Antwort 2026-12-01/);
+  assert.match(msg, /"datum":"2026-12-01"/);
+  assert.match(buildUserMessage(P('2026-12-06', { modus: 'WOCHE' })), /Wochenrückblick/);
+});
+
+test('askCoach: Anfrage an Claude, Text heraus, Ablehnung als Fehler', async () => {
+  const c = fakeClient();
+  const r = await askCoach({ client: c, system: 'Du bist Coach.', payload: P() });
+  assert.equal(r.text, 'Gut gemacht. Morgen: 190 g Protein.');
+  const req = c.calls[0];
+  assert.equal(req.model, 'claude-opus-5-5');
+  assert.equal(req.system, 'Du bist Coach.');
+  assert.deepEqual(req.output_config, { effort: 'medium' });
+  assert.equal(req.fallbacks, 'default');
+  assert.deepEqual(req.betas, ['server-side-fallback-2026-07-01']);
+  assert.equal(req.thinking, undefined);
+  await assert.rejects(askCoach({ client: fakeClient('x', { stop: 'refusal' }), system: 's', payload: P() }), { code: 'refusal' });
+  await assert.rejects(askCoach({ client: fakeClient('   '), system: 's', payload: P() }), { code: 'empty' });
+});
+
+test('storeReply und splitTelegram', () => {
+  let list = storeReply([], { day: '2026-12-01', text: 'a' });
+  list = storeReply(list, { day: '2026-11-30', text: 'b' });
+  list = storeReply(list, { day: '2026-12-01', text: 'c' });
+  assert.deepEqual(list.map((r) => r.day + r.text), ['2026-11-30b', '2026-12-01c']);
+  const long = Array.from({ length: 30 }, (_, i) => `Absatz ${i} ` + 'x'.repeat(200)).join('\n\n');
+  const parts = splitTelegram(long, 1000);
+  assert.ok(parts.every((p) => p.length <= 1000));
+  assert.equal(parts.join('\n\n'), long);
+  assert.deepEqual(splitTelegram('kurz'), ['kurz']);
+});
+
+test('sendTelegram: reiner Text an den Chat, Fehler werden gemeldet', async () => {
+  const t = fakeTelegram();
+  await sendTelegram({ fetchFn: t.fn, token: 'T', chatId: 42, text: 'Hallo' });
+  assert.equal(t.sent[0].url, 'https://api.telegram.org/botT/sendMessage');
+  assert.deepEqual(t.sent[0].body, { chat_id: 42, text: 'Hallo', disable_web_page_preview: true });
+  await assert.rejects(sendTelegram({ fetchFn: async () => ({ ok: false, status: 401 }), token: 'T', chatId: 1, text: 'x' }), { code: 'telegram' });
+});
+
+async function startApp(t, coach) {
+  const dir = await mkdtemp(join(tmpdir(), 'gympi-coach-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const token = 'z'.repeat(40);
+  const clock = { now: new Date(2026, 11, 1, 21, 45).getTime() };
+  const { server } = await createApp({ dataDir: dir, token, now: () => clock.now, coach });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const post = async (path, body) => { const r = await fetch(base + path, { method: 'POST', headers: auth, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+  const get = async (path) => (await fetch(base + path, { headers: auth })).json();
+  return { post, get, clock };
+}
+
+test('HTTP: ohne Einrichtung 503, Daten annehmen geht trotzdem', async (t) => {
+  const { post, get } = await startApp(t, null);
+  assert.equal((await post('/coach/payload', { payload: P() })).status, 200);
+  assert.equal((await post('/coach/payload', { payload: { datum: 'x' } })).status, 400);
+  assert.equal((await post('/coach/run', {})).status, 503);
+  const latest = await get('/coach/latest');
+  assert.equal(latest.configured, false);
+  assert.deepEqual(latest.replies, []);
+});
+
+test('HTTP: Abendlauf – Erinnerung ohne Daten, dann Bericht, kein doppelter Lauf, Telegram', async (t) => {
+  const client = fakeClient();
+  const tg = fakeTelegram();
+  const { post, get, clock } = await startApp(t, { system: 'Coach', getClient: async () => client, telegram: { token: 'T', chatId: 7 }, fetchFn: tg.fn });
+
+  // 21:45 – noch keine Daten: einmal erinnern
+  let r = await post('/coach/run', { auto: true });
+  assert.equal(r.body.reason, 'no-data');
+  await post('/coach/run', { auto: true });
+  assert.equal(tg.sent.length, 1);
+  assert.match(tg.sent[0].body.text, /noch keine Daten/);
+
+  // App schickt Daten, 23:30 – Bericht
+  clock.now += 3600000;
+  await post('/coach/payload', { payload: P() });
+  clock.now += 1800000;
+  r = await post('/coach/run', { auto: true });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.reply.day, '2026-12-01');
+  assert.equal(r.body.reply.telegram, true);
+  assert.deepEqual(r.body.reply.tokens, { input: 900, output: 120 });
+  assert.match(tg.sent[1].body.text, /^🏋️ Tagesbericht Dienstag 2026-12-01\n\nGut gemacht/);
+  assert.match(tg.sent[1].body.text, /Datenstand der App: 22:45/);
+
+  // Nochmal ohne force: vorhandene Antwort, kein zweiter Aufruf
+  r = await post('/coach/run', { auto: true });
+  assert.equal(r.body.cached, true);
+  assert.equal(client.calls.length, 1);
+  // Knopf in der App: force, ohne Telegram
+  r = await post('/coach/run', { day: '2026-12-01', force: true, telegram: false });
+  assert.equal(client.calls.length, 2);
+  assert.equal(tg.sent.length, 2);
+
+  const latest = await get('/coach/latest');
+  assert.equal(latest.configured, true);
+  assert.equal(latest.telegram, true);
+  assert.equal(latest.replies.length, 1);
+  assert.equal(latest.lastRun.ok, true);
+  assert.equal(localDay(clock.now), '2026-12-01');
+});
+
+test('HTTP: Fehler von Claude -> 502, Meldung per Telegram beim Abendlauf', async (t) => {
+  const tg = fakeTelegram();
+  const broken = { beta: { messages: { create: async () => { throw new Error('overloaded'); } } } };
+  const { post, get } = await startApp(t, { system: 'Coach', getClient: async () => broken, telegram: { token: 'T', chatId: 7 }, fetchFn: tg.fn });
+  await post('/coach/payload', { payload: P() });
+  const r = await post('/coach/run', { auto: true });
+  assert.equal(r.status, 502);
+  assert.match(r.body.error, /overloaded/);
+  assert.match(tg.sent[0].body.text, /fehlgeschlagen/);
+  assert.equal((await get('/coach/latest')).lastRun.ok, false);
+});

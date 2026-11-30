@@ -243,11 +243,12 @@ async function piSection() {
     token.value = '';
     const st = await piStatus();
     const garmin = st.garmin ? (st.garmin.ok ? ` · Garmin ✓ (${st.garminDays} Tage)` : ` · Garmin ⚠️ ${st.garmin.message || 'Problem'}`) : '';
-    return `✓ Verbunden (Dienst ${st.version}) · ${st.weights} Gewichte auf dem Pi · ${st.backups.length ? 'Backups vorhanden' : 'noch kein Backup'}${garmin}`;
+    const coach = st.coach ? (st.coach.configured ? ` · Coach ✓${st.coach.telegram ? ' (Telegram)' : ''}${st.coach.lastRun && !st.coach.lastRun.ok ? ` ⚠️ ${st.coach.lastRun.error}` : ''}` : ' · Coach noch nicht eingerichtet') : '';
+    return `✓ Verbunden (Dienst ${st.version}) · ${st.weights} Gewichte auf dem Pi · ${st.backups.length ? 'Backups vorhanden' : 'noch kein Backup'}${garmin}${coach}`;
   });
   return section('Raspberry Pi',
     h('div', { class: 'setting-block' },
-      h('p', { class: 'muted small', style: { margin: 0 } }, 'Holt dein Gewicht aus Apple Health (über den iOS-Kurzbefehl) und Schlaf, HRV, Ruhepuls und Schritte von Garmin und speichert automatisch ein Backup auf deinem Pi. Der Schlüssel bleibt nur auf diesem Gerät.'),
+      h('p', { class: 'muted small', style: { margin: 0 } }, 'Holt dein Gewicht aus Apple Health (über den iOS-Kurzbefehl) und Schlaf, HRV, Ruhepuls und Schritte von Garmin, schickt deine Tagesdaten an den KI-Coach (Abendbericht um 21:45 per Telegram) und speichert automatisch ein Backup auf deinem Pi. Der Schlüssel bleibt nur auf diesem Gerät.'),
       h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Adresse'), url),
       h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Schlüssel'), token),
       h('button', { class: 'btn primary block', onclick: saveAndTest }, 'Speichern & Verbindung testen'),

@@ -18,6 +18,8 @@ const ASSETS = [
   './css/app.css',
   './js/main.js',
   './js/pi.js',
+  './js/coach.js',
+  './js/ui/coach-card.js',
   './js/router.js',
   './js/db.js',
   './js/repo.js',

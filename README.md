@@ -133,6 +133,19 @@ ssh -t anes@<pi> "cd /tmp && sudo -u gymgarmin /opt/gymgarmin/venv/bin/python /o
 Läuft die Anmeldung ab, zeigt die App auf der Trainings-Startseite einen Hinweis. In der App erscheint die Karte
 „Erholung“ (Training → Start); Tagesbericht und Coach-Daten (`schlaf`, `letzte_7_tage`) enthalten die Werte.
 
+**KI-Coach** (`server/lib/coach.mjs`, `server/coach/`): Die App schickt ihre Tagesdaten (`coachPayload`, wie „Daten“ im
+Tagesbericht) bei jeder Änderung und beim Verlassen an `POST /coach/payload`. Ein systemd-Timer (`gymcoach.timer`,
+21:45 und 23:30) ruft `POST /coach/run` auf: der Pi fragt Claude (`claude-opus-5-5`, Effort `medium`, serverseitige
+Ausweichmodelle bei Ablehnung) mit dem Coach-Prompt und schickt die Antwort per Telegram-Bot. Sonntags kommt der
+Wochenrückblick. In der App: Karte „Coach“ auf Ernährung → Heute, „Coach fragen“ im Tag-Menü und im Tagesbericht.
+
+- `POST /coach/payload`, `POST /coach/run` (`{day?, force?, auto?, telegram?}`), `GET /coach/latest`
+- Der Prompt liegt **nur auf dem Pi** (`/etc/gymtracker/coach-prompt.txt`, root 600, per systemd-Credential gelesen) –
+  er enthält persönliche Angaben und gehört nicht ins öffentliche Repo.
+- Einrichtung (API-Schlüssel und Bot-Token werden verdeckt abgefragt, Chat-ID wird automatisch gefunden):
+  `ssh -t anes@<pi> "sudo bash /opt/gymtracker/coach/setup-coach.sh"`
+- Braucht das Anthropic-SDK (`@anthropic-ai/sdk`) unter `/opt/gymtracker/node_modules`.
+
 ## Technik – und warum so
 
 **Vanilla JavaScript mit ES-Modulen, ohne Build-Schritt.** Safari auf iOS kann ES-Module nativ. Ohne Bundler gibt es
@@ -169,6 +182,7 @@ tools/                  build.mjs (Deploy), serve.mjs (lokal), make-icons.mjs
 | `recipes` | `{id, name, portions, cookedGrams?, items:[{foodId, grams}], fav?}` |
 | `daynotes` | Tagesnotiz `{day, text, updatedAt}` |
 | `meals` | gespeicherte Mahlzeiten `{id, name, entries:[…]}` |
+| `meta` → `coachReplies`, `coachStatus` | letzte Coach-Antworten (14 Tage) und Status vom Pi |
 | `garmin` | Garmin-Tageswerte vom Pi `{day, sleep?, hrv?, restingHr?, steps?, bodyBattery?, stress?, updatedAt}` |
 | `foodlog` | Ernährungstagebuch `{id, day, at, meal, name, ref:{type, id}, amount, unit, kcal, protein, carbs, fat, ingredients?}` |
 

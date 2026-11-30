@@ -8,6 +8,7 @@ import { refresh, currentPath } from './router.js';
 import { toast } from './ui/dom.js';
 import { DEFAULT_PI_URL, SYNC_INTERVAL, normalizePiUrl, weightsToMeasurements, backupDue } from './lib/pi-sync.js';
 import { createBackup, serializeBackup } from './lib/backup.js';
+import { pushCoachPayload, syncCoachReplies } from './coach.js';
 
 /** { url, token } oder null, wenn nicht eingerichtet. */
 export async function piConfig() {
@@ -23,12 +24,12 @@ export async function savePiConfig({ url, token }) {
   if (token != null) await repo.setMeta('piToken', String(token).trim());
 }
 
-async function call(cfg, path, { method = 'GET', body = null, timeout = 20000 } = {}) {
+async function call(cfg, path, { method = 'GET', body = null, timeout = 20000, keepalive = false } = {}) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeout);
   try {
     const res = await fetch(cfg.url + path, {
-      method, body, signal: ctrl.signal,
+      method, body, signal: ctrl.signal, keepalive,
       headers: { Authorization: `Bearer ${cfg.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     });
     if (res.status === 401) throw Object.assign(new Error('Schlüssel falsch'), { code: 'auth' });
@@ -41,6 +42,13 @@ async function call(cfg, path, { method = 'GET', body = null, timeout = 20000 } 
   } finally {
     clearTimeout(t);
   }
+}
+
+/** Anfrage an den Pi mit gespeicherter Adresse und Schlüssel (für andere Module). */
+export async function piCall(path, opts) {
+  const cfg = await piConfig();
+  if (!cfg) throw new Error('Pi noch nicht eingerichtet');
+  return call(cfg, path, opts);
 }
 
 /** Verbindung prüfen: Status des Pi. */
@@ -97,6 +105,11 @@ let lastAuto = 0;
  * Im Hintergrund: Gewichte holen (höchstens alle 5 min) und – wenn fällig –
  * Backup senden. Fehler bleiben still (offline ist normal), nur Neues wird gemeldet.
  */
+/** Beim Verlassen der App: aktuelle Daten für den Coach mitschicken (schnell, ohne Rückfrage). */
+export function piOnHide() {
+  pushCoachPayload({ keepalive: true }).catch(() => { /* egal */ });
+}
+
 export async function autoPi({ force = false } = {}) {
   if (!force && Date.now() - lastAuto < SYNC_INTERVAL) return;
   lastAuto = Date.now();
@@ -111,6 +124,10 @@ export async function autoPi({ force = false } = {}) {
   try {
     const g = await syncGarmin();
     if (g.count && /^\/($|food|body|home)/.test(currentPath())) refresh();
+  } catch { /* nächstes Mal */ }
+  try {
+    await pushCoachPayload();
+    if (await syncCoachReplies() && /^\/($|food)/.test(currentPath())) refresh();
   } catch { /* nächstes Mal */ }
   try {
     if (backupDue({ lastBackupAt: await repo.getMeta('piLastBackup', 0), lastChangeAt: repo.lastChangeAt() })) await backupToPi();

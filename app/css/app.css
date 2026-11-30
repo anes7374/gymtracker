@@ -1268,3 +1268,13 @@ body[data-area="food"] .area-btn.active { color: var(--success-text); }
 .rec-tile.good .rec-sub { color: var(--success-text); }
 .rec-tile.low .rec-sub { color: var(--warm); }
 .rec-foot { margin: 0; }
+
+/* ---------- KI-Coach ---------- */
+.coach-card { display: flex; flex-direction: column; gap: 6px; }
+.coach-head { display: flex; align-items: center; gap: 8px; }
+.coach-head .muted { flex: 1; }
+.coach-text { margin: 0; white-space: pre-wrap; line-height: 1.45; }
+.coach-text.clamp { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.coach-card .text-btn { align-self: flex-start; padding: 0; min-height: 32px; }
+.coach-sheet { padding: 4px 2px 16px; }
+.coach-sheet .coach-text { font-size: 16px; }

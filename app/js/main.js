@@ -6,7 +6,7 @@ import * as timer from './timer.js';
 import { route, start, buildTabbar, onRoute, navigate, currentPath, currentArea, areaHome } from './router.js';
 import { applyTheme } from './theme.js';
 import { registerSW, requestPersistence } from './pwa.js';
-import { autoPi } from './pi.js';
+import { autoPi, piOnHide } from './pi.js';
 import { h, clear, toast } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { fmtClock } from './lib/format.js';
@@ -81,7 +81,7 @@ async function boot() {
   // Raspberry Pi: Gewichte aus Apple Health holen, Backup senden – beim Start
   // und immer, wenn die App wieder in den Vordergrund kommt
   autoPi({ force: true });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoPi(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoPi(); else piOnHide(); });
 }
 
 // Hinweis-Leiste "Training läuft", solange man woanders in der App ist.

@@ -1,0 +1,16 @@
+[Unit]
+Description=GymTracker: Abendbericht vom KI-Coach anfordern
+After=network-online.target gymtracker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=360
+EnvironmentFile=/etc/gymtracker/env
+ExecStart=/bin/sh -c 'curl -fsS --max-time 300 -X POST -H "Authorization: Bearer $GYM_TOKEN" -H "Content-Type: application/json" --data "{\"auto\":true}" http://127.0.0.1:8787/coach/run -o /dev/null -w "Coach: HTTP %%{http_code}\n"'
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6

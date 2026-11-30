@@ -1,0 +1,29 @@
+[Unit]
+Description=GymTracker-Dienst (Gewicht, Garmin, Backups, KI-Coach)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/node /opt/gymtracker/main.mjs
+EnvironmentFile=/etc/gymtracker/env
+# Coach (optional): Schlüssel + Prompt – fehlen sie, läuft alles andere normal
+EnvironmentFile=-/etc/gymtracker/coach.env
+LoadCredential=coach-prompt:/etc/gymtracker/coach-prompt.txt
+StateDirectory=gymtracker
+DynamicUser=yes
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

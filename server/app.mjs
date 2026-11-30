@@ -9,8 +9,9 @@ import { timingSafeEqual } from 'node:crypto';
 import { createStore } from './lib/store.mjs';
 import { parseWeightInput, mergeWeights, weightsSince, deleteWeights, deletedSince } from './lib/weights.mjs';
 import { normalizeGarminDay, mergeGarmin, garminSince, normalizeFetchStatus } from './lib/garmin.mjs';
+import { COACH_DEFAULTS, localDay, payloadProblem, storePayload, freshenPayload, askCoach, storeReply, sendTelegram } from './lib/coach.mjs';
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 const MAX_BODY = 25 * 1024 * 1024; // Backups können ein paar MB groß werden
 
 function tokenOk(header, token) {
@@ -37,9 +38,11 @@ function readBody(req, limit = MAX_BODY) {
 
 /**
  * Erzeugt den HTTP-Server (noch nicht gestartet).
- * options: { dataDir, token, allowedOrigins: [..], now: () => ms }
+ * options: { dataDir, token, allowedOrigins: [..], now: () => ms, coach }
+ * coach (optional): { getClient: async () => Anthropic-Client, system: Prompt-Text,
+ *   model?, effort?, telegram?: { token, chatId }, fetchFn? }
  */
-export async function createApp({ dataDir, token, allowedOrigins = [], now = () => Date.now() }) {
+export async function createApp({ dataDir, token, allowedOrigins = [], now = () => Date.now(), coach = null }) {
   if (!token || token.length < 24) throw new Error('TOKEN fehlt oder ist zu kurz (mind. 24 Zeichen)');
   const store = createStore(dataDir);
   await store.init();
@@ -49,6 +52,60 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
     res.writeHead(status, { 'Content-Type': isText ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
     res.end(isText ? body : JSON.stringify(body));
   };
+
+  const coachReady = !!(coach?.getClient && coach?.system);
+  const telegramReady = !!(coach?.telegram?.token && coach?.telegram?.chatId);
+  let coachRunning = false;
+  const fmtClock = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const tg = (text) => sendTelegram({ fetchFn: coach.fetchFn || fetch, token: coach.telegram.token, chatId: coach.telegram.chatId, text });
+
+  /** Coach fragen. Rückgabe: { status, body } */
+  async function runCoach({ day, force = false, auto = false, telegram = true }) {
+    if (!coachReady) return { status: 503, body: { error: 'Coach nicht eingerichtet (API-Schlüssel oder Prompt fehlt)' } };
+    const replies = await store.readJSON('coach-replies.json', []);
+    const existing = replies.find((r) => r.day === day);
+    if (existing && !force) return { status: 200, body: { ok: true, cached: true, reply: existing } };
+    const payloads = await store.readJSON('coach-payloads.json', {});
+    const entry = payloads[day];
+    const state = await store.readJSON('coach-state.json', {});
+    if (!entry) {
+      if (auto && telegramReady && state.remindedDay !== day) {
+        try {
+          await tg('Heute sind noch keine Daten von der App da. Öffne kurz GymTracker – dann kommt dein Bericht beim nächsten Durchlauf (23:30) oder sofort über „Coach fragen“ in der App.');
+          await store.writeJSON('coach-state.json', { ...state, remindedDay: day });
+        } catch (err) { console.error('Telegram:', err.message); }
+      }
+      return { status: 200, body: { ok: false, reason: 'no-data', message: 'Die App hat für diesen Tag noch keine Daten geschickt.' } };
+    }
+    if (coachRunning) return { status: 409, body: { error: 'Coach antwortet gerade schon' } };
+    coachRunning = true;
+    try {
+      const payload = freshenPayload(entry.payload, await store.readJSON('garmin.json', []));
+      const r = await askCoach({ client: await coach.getClient(), system: coach.system, payload, previous: replies, model: coach.model || COACH_DEFAULTS.model, effort: coach.effort || COACH_DEFAULTS.effort });
+      const reply = { day, at: now(), payloadAt: entry.at, modus: payload.modus, text: r.text, model: r.model,
+        tokens: r.usage ? { input: r.usage.input_tokens, output: r.usage.output_tokens } : null };
+      if (telegramReady && telegram) {
+        const head = payload.modus === 'WOCHE' ? `📊 Wochenrückblick ${payload.wochentag || ''} ${day}` : `🏋️ Tagesbericht ${payload.wochentag || ''} ${day}`;
+        try { await tg(`${head}
+
+${r.text}
+
+— Datenstand der App: ${fmtClock(entry.at)}`); reply.telegram = true; }
+        catch (err) { reply.telegram = false; console.error('Telegram:', err.message); }
+      }
+      await store.writeJSON('coach-replies.json', storeReply(replies, reply));
+      await store.writeJSON('coach-state.json', { ...state, lastRun: { at: now(), day, ok: true } });
+      return { status: 200, body: { ok: true, reply } };
+    } catch (err) {
+      const message = err.code === 'refusal' ? err.message : `Claude-Anfrage fehlgeschlagen: ${String(err.message || err).slice(0, 200)}`;
+      console.error('Coach:', err);
+      await store.writeJSON('coach-state.json', { ...state, lastRun: { at: now(), day, ok: false, error: message } });
+      if (auto && telegramReady) { try { await tg(`⚠️ Coach-Bericht für ${day} fehlgeschlagen: ${message}`); } catch { /* egal */ } }
+      return { status: 502, body: { error: message } };
+    } finally {
+      coachRunning = false;
+    }
+  }
 
   const server = createServer(async (req, res) => {
     const origin = req.headers.origin;
@@ -125,6 +182,36 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
         return;
       }
 
+      // Coach: Datenpaket der App (wird bei jeder Änderung bzw. beim Verlassen der App geschickt)
+      if (req.method === 'POST' && url.pathname === '/coach/payload') {
+        let body;
+        try { body = JSON.parse(await readBody(req, 512 * 1024)); } catch { reply(400, { error: 'Ungültiges JSON' }); return; }
+        const problem = payloadProblem(body?.payload);
+        if (problem) { reply(400, { error: problem }); return; }
+        await store.writeJSON('coach-payloads.json', storePayload(await store.readJSON('coach-payloads.json', {}), body.payload, now()));
+        reply(200, { ok: true, day: body.payload.datum });
+        return;
+      }
+
+      // Coach fragen (Timer am Abend: auto=true; App-Knopf: force=true)
+      if (req.method === 'POST' && url.pathname === '/coach/run') {
+        let body = {};
+        const raw = await readBody(req, 16 * 1024);
+        if (raw.trim()) { try { body = JSON.parse(raw); } catch { reply(400, { error: 'Ungültiges JSON' }); return; } }
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(body.day || '') ? body.day : localDay(now());
+        const r = await runCoach({ day, force: !!body.force, auto: !!body.auto, telegram: body.telegram !== false });
+        reply(r.status, r.body);
+        return;
+      }
+
+      // Letzte Coach-Antworten für die App
+      if (req.method === 'GET' && url.pathname === '/coach/latest') {
+        const replies = await store.readJSON('coach-replies.json', []);
+        const state = await store.readJSON('coach-state.json', {});
+        reply(200, { now: now(), configured: coachReady, telegram: telegramReady, replies: replies.slice(-7), lastRun: state.lastRun || null });
+        return;
+      }
+
       // Backup der App
       if (req.method === 'POST' && url.pathname === '/backup') {
         const raw = await readBody(req);
@@ -151,6 +238,7 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
           lastWeightPost: await store.readJSON('weight-last-post.json', null),
           garminDays: (await store.readJSON('garmin.json', [])).length,
           garmin: await store.readJSON('garmin-status.json', null),
+          coach: { configured: coachReady, telegram: telegramReady, lastRun: (await store.readJSON('coach-state.json', {})).lastRun || null },
           backups: (await store.listBackups()).slice(-5),
         });
         return;

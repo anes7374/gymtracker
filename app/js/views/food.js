@@ -11,11 +11,12 @@ import { amountSheet, amountText, totalsFor } from '../ui/food-ui.js';
 import { MEALS, daySummary, rescaleEntry, makeEntry, dailyTotals, averageLogged } from '../lib/nutrition.js';
 import { bulkAdvice, dailyWeights, rollingAverage } from '../lib/bulk.js';
 import { dailyReportText } from '../lib/daily-report.js';
-import { coachPayload } from '../lib/coach-data.js';
 import { recoveryFor } from '../lib/recovery.js';
 import { ingredientsOfEntry, ingredientMacros, rescaleIngredientEntry } from '../lib/recipe-entry.js';
 import { recipeEntrySheet, saveRecipeEntry } from '../ui/recipe-sheet.js';
 import { planCard, importPlanFlow, undoPlanFlow } from '../ui/plan-ui.js';
+import { coachCard, askCoachFlow } from '../ui/coach-card.js';
+import { buildCoachPayload } from '../coach.js';
 import { dayKey, startOfWeek, addDays } from '../lib/stats.js';
 import { fmtNum, fmtDate, parseNumber } from '../lib/format.js';
 
@@ -72,6 +73,10 @@ export async function foodDayView(day = todayKey()) {
 
   const plan = await planCard(day, ts, () => refresh());
   if (plan) body.append(plan);
+
+  // KI-Coach (Antwort vom Pi)
+  const coach = await coachCard(day, isToday);
+  if (coach) body.append(coach);
 
   body.append(noteCard(day, await repo.dayNote(day)));
 
@@ -155,6 +160,7 @@ async function dayMenu(day, ts, entries) {
   const choice = await actionSheet({
     title: 'Tag',
     items: [
+      (await repo.getMeta('coachStatus', null))?.configured ? { label: 'Coach fragen', value: 'coach', icon: 'chat' } : null,
       { label: 'Ganzen Vortag übernehmen', value: 'prev', icon: 'restart' },
       { label: 'Von einem anderen Tag übernehmen …', value: 'other', icon: 'calendar' },
       { label: 'Wochenplan importieren …', value: 'plan', icon: 'import' },
@@ -163,6 +169,7 @@ async function dayMenu(day, ts, entries) {
     ],
   });
   if (!choice) return;
+  if (choice === 'coach') { askCoachFlow(day); return; }
   if (choice === 'plan') { importPlanFlow(() => refresh()); return; }
   if (choice === 'planundo') { await undoPlanFlow(() => refresh()); return; }
   if (choice === 'clear') {
@@ -332,24 +339,18 @@ async function reportSheet(day, ts, entries, summary) {
   };
   const copy = () => copyText(text, 'Kopiert – jetzt im Coach-Chat einfügen');
   // Strukturierte Daten (wie sie später der Pi an Claude schickt)
-  const copyData = async () => {
-    const ex = new Map((await repo.exercises()).map((x) => [x.id, x]));
-    const payload = coachPayload({
-      day, workouts: await repo.workouts(), prInfo, foodLog: await repo.foodLog(),
-      goals: settings.nutritionGoals, measurements: ms, rule: settings.bulkRule, notes: await repo.dayNotes(),
-      ranges: settings.repRanges || {}, stepOf: (id) => settings.weightSteps?.[id] ?? 2.5,
-      nameOf: (id) => repo.exerciseName(id), exerciseOf: (id) => ex.get(id), garmin,
-    });
-    copyText(JSON.stringify(payload, null, 1), 'Daten kopiert');
-  };
+  const copyData = async () => copyText(JSON.stringify(await buildCoachPayload(day), null, 1), 'Daten kopiert');
+  const coachStatus = await repo.getMeta('coachStatus', null);
   const share = async () => {
     if (!navigator.share) return copy();
     try { await navigator.share({ text }); } catch (err) { if (err?.name !== 'AbortError') toast('Teilen fehlgeschlagen'); }
   };
-  openSheet({
+  const sheet = openSheet({
     title: 'Tagesbericht',
     full: true,
-    body: h('pre', { class: 'report-text' }, text),
+    body: h('div', null,
+      coachStatus?.configured ? h('button', { class: 'btn secondary block', onclick: () => { sheet.close?.(); askCoachFlow(day); } }, icon('chat', { size: 20 }), 'Coach jetzt fragen') : null,
+      h('pre', { class: 'report-text' }, text)),
     footer: [
       h('button', { class: 'btn secondary', onclick: copyData, title: 'Alle Werte als Daten (JSON) – das bekommt später der KI-Coach' }, 'Daten'),
       h('button', { class: 'btn secondary', onclick: share }, icon('share', { size: 20 }), 'Teilen'),
