@@ -8,6 +8,21 @@ export const COACH_DEFAULTS = {
   maxTokens: 16000,
 };
 export const KEEP_PAYLOAD_DAYS = 21;
+export const NOTES_MAX = 15;        // Langzeit-Merkliste: höchstens so viele Einträge
+export const NOTES_PER_RUN = 2;     // höchstens so viele neue Notizen pro Bericht
+const NOTE_MAX_LEN = 200;
+
+/** Antwortformat (structured output): Bericht + Merkliste getrennt. */
+export const COACH_SCHEMA = {
+  type: 'object',
+  properties: {
+    bericht: { type: 'string', description: 'Der Text für Anes (Tagesbericht oder Wochenrückblick).' },
+    merken: { type: 'array', items: { type: 'string' }, description: 'Neue Langzeit-Notizen (0–2), je ein kurzer Satz.' },
+    erledigt: { type: 'array', items: { type: 'string' }, description: 'IDs von Notizen, die nicht mehr stimmen oder erledigt sind.' },
+  },
+  required: ['bericht', 'merken', 'erledigt'],
+  additionalProperties: false,
+};
 export const KEEP_REPLIES = 120;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_PAYLOAD = 300 * 1024;
@@ -53,8 +68,8 @@ export function freshenPayload(payload, garminDays = []) {
   return p;
 }
 
-/** Nachricht an Claude: Daten + die letzten Antworten zur Einordnung. */
-export function buildUserMessage(payload, previous = []) {
+/** Nachricht an Claude: Daten + Merkliste + die letzten Antworten zur Einordnung. */
+export function buildUserMessage(payload, previous = [], notes = []) {
   const prev = previous
     .filter((r) => r.day < payload.datum)
     .slice(-3)
@@ -63,6 +78,9 @@ export function buildUserMessage(payload, previous = []) {
   const kind = payload.modus === 'WOCHE' ? 'Wochenrückblick (Sonntag)' : 'Tagesbericht';
   return [
     `Hier sind die Daten für ${payload.wochentag || ''} ${payload.datum}. Schreib den ${kind}.`,
+    notes.length
+      ? `\nDeine Merkliste (Langzeit-Notizen, älteste zuerst):\n${notes.map((n) => `- [${n.id}] ${n.day}: ${n.text}`).join('\n')}`
+      : '\nDeine Merkliste ist noch leer.',
     prev ? `\nDeine letzten Antworten (nur zur Einordnung – nicht wiederholen):\n${prev}` : '',
     '\nDaten der App (JSON):',
     JSON.stringify(payload),
@@ -73,23 +91,57 @@ export function buildUserMessage(payload, previous = []) {
  * Claude fragen. client: Anthropic-SDK-Client (oder Attrappe im Test).
  * Rückgabe: { text, model, stopReason, usage }
  */
-export async function askCoach({ client, system, payload, previous = [], model = COACH_DEFAULTS.model, effort = COACH_DEFAULTS.effort, maxTokens = COACH_DEFAULTS.maxTokens }) {
+export async function askCoach({ client, system, payload, previous = [], notes = [], model = COACH_DEFAULTS.model, effort = COACH_DEFAULTS.effort, maxTokens = COACH_DEFAULTS.maxTokens }) {
   const response = await client.beta.messages.create({
     model,
     max_tokens: maxTokens,
     // Lehnt das Modell ab, springt serverseitig automatisch ein passendes Modell ein
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
-    output_config: { effort },
+    output_config: { effort, format: { type: 'json_schema', schema: COACH_SCHEMA } },
     system,
-    messages: [{ role: 'user', content: buildUserMessage(payload, previous) }],
+    messages: [{ role: 'user', content: buildUserMessage(payload, previous, notes) }],
   });
   if (response.stop_reason === 'refusal') {
     throw Object.assign(new Error('Claude hat die Antwort abgelehnt'), { code: 'refusal' });
   }
-  const text = (response.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
-  if (!text) throw Object.assign(new Error('Leere Antwort von Claude'), { code: 'empty' });
-  return { text, model: response.model, stopReason: response.stop_reason, usage: response.usage || null };
+  const raw = (response.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+  const out = parseCoachOutput(raw);
+  if (!out.bericht) throw Object.assign(new Error('Leere Antwort von Claude'), { code: 'empty' });
+  return { text: out.bericht, merken: out.merken, erledigt: out.erledigt, model: response.model, stopReason: response.stop_reason, usage: response.usage || null };
+}
+
+/** JSON-Antwort lesen; ist es (wider Erwarten) kein JSON, gilt der ganze Text als Bericht. */
+export function parseCoachOutput(raw) {
+  try {
+    const o = JSON.parse(raw);
+    if (o && typeof o.bericht === 'string') {
+      const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()) : []);
+      return { bericht: o.bericht.trim(), merken: list(o.merken), erledigt: list(o.erledigt) };
+    }
+  } catch { /* kein JSON */ }
+  return { bericht: String(raw || '').trim(), merken: [], erledigt: [] };
+}
+
+/**
+ * Merkliste fortschreiben: Erledigtes raus, Neues (höchstens NOTES_PER_RUN,
+ * keine Doppelten) dazu, älteste fallen bei mehr als NOTES_MAX weg.
+ */
+export function applyNotes(notes, { merken = [], erledigt = [] }, { day, now = Date.now() }) {
+  const done = new Set(erledigt);
+  const next = (notes || []).filter((n) => !done.has(n.id));
+  const seen = new Set(next.map((n) => n.text.toLowerCase()));
+  let seq = Math.max(0, ...(notes || []).map((n) => Number(String(n.id).replace(/\D/g, '')) || 0));
+  const added = [];
+  for (const raw of merken.slice(0, NOTES_PER_RUN)) {
+    const text = raw.replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX_LEN);
+    if (!text || seen.has(text.toLowerCase())) continue;
+    seen.add(text.toLowerCase());
+    const note = { id: `n${++seq}`, day, at: now, text };
+    next.push(note);
+    added.push(note);
+  }
+  return { notes: next.slice(-NOTES_MAX), added, removed: (notes || []).length - (next.length - added.length) };
 }
 
 /** Antwort merken (eine je Tag, neueste gewinnt). */

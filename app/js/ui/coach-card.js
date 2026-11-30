@@ -5,7 +5,8 @@ import { icon } from './icons.js';
 import { openSheet } from './sheets.js';
 import { refresh } from '../router.js';
 import * as repo from '../repo.js';
-import { askCoachNow, coachReply } from '../coach.js';
+import { askCoachNow, coachReply, coachNotes, deleteCoachNote } from '../coach.js';
+import { confirmDialog } from './sheets.js';
 import { pushState, enablePush } from '../push.js';
 import { dayKey, addDays } from '../lib/stats.js';
 import { fmtRelativeDay, fmtTime } from '../lib/format.js';
@@ -30,6 +31,26 @@ export function askCoachFlow(day) {
   return sheet;
 }
 
+/** Merkliste des Coachs: was er sich langfristig gemerkt hat – einzeln löschbar. */
+export async function coachNotesSheet() {
+  const list = h('div', { class: 'coach-notes' }, h('p', { class: 'muted' }, 'Lädt …'));
+  openSheet({ title: 'Merkliste des Coachs', full: true, body: h('div', null,
+    h('p', { class: 'muted small' }, 'Das merkt sich der Coach über die Tage hinweg (höchstens 15 Einträge). Stimmt etwas nicht, lösch es einfach.'),
+    list) });
+  const render = (notes, offline) => {
+    list.replaceChildren(...[...(notes.length ? notes.slice().reverse().map((n) => h('div', { class: 'coach-note' },
+      h('div', { class: 'coach-note-text' }, h('span', { class: 'muted small' }, n.day.split('-').reverse().slice(0, 2).join('.') + '.'), h('span', null, n.text)),
+      offline ? null : h('button', { class: 'icon-btn', 'aria-label': 'Notiz löschen', onclick: async () => {
+        if (!(await confirmDialog({ title: 'Notiz löschen?', message: n.text, confirmLabel: 'Löschen', danger: true }))) return;
+        try { render(await deleteCoachNote(n.id), false); toast('Notiz gelöscht'); } catch (err) { toast(err.message); }
+      } }, icon('trash', { size: 20 })))) : [h('p', { class: 'muted' }, 'Noch nichts gemerkt. Der Coach schreibt hier nach seinen Berichten wichtige Dinge hinein, z. B. Beschwerden oder Muster.')]),
+    offline ? h('p', { class: 'muted small' }, 'Pi gerade nicht erreichbar – zuletzt gespeicherter Stand.') : null,
+    ].filter(Boolean));
+  };
+  const { notes, offline } = await coachNotes();
+  render(notes, offline);
+}
+
 /** Kleiner Knopf „Benachrichtigung einschalten“, solange sie aus ist. */
 async function pushHint() {
   if ((await pushState()) !== 'off') return null;
@@ -45,12 +66,16 @@ function replyCard(reply, label, day) {
     const open = textEl.classList.toggle('clamp');
     more.textContent = open ? 'Mehr' : 'Weniger';
   } }, 'Mehr');
+  const added = Array.isArray(reply.notesAdded) && reply.notesAdded.length
+    ? h('p', { class: 'muted small coach-memo' }, '📝 Gemerkt: ' + reply.notesAdded.join(' · ')) : null;
   return h('section', { class: 'card coach-card' },
     h('div', { class: 'coach-head' },
       h('span', { class: 'eyebrow' }, 'Coach'),
       h('span', { class: 'muted small' }, label),
+      h('button', { class: 'icon-btn', 'aria-label': 'Merkliste des Coachs', onclick: () => coachNotesSheet() }, icon('note', { size: 20 })),
       h('button', { class: 'icon-btn', 'aria-label': 'Coach neu fragen', onclick: () => askCoachFlow(day) }, icon('restart', { size: 20 }))),
     textEl,
+    added,
     more);
 }
 

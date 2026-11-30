@@ -9,10 +9,10 @@ import { timingSafeEqual } from 'node:crypto';
 import { createStore } from './lib/store.mjs';
 import { parseWeightInput, mergeWeights, weightsSince, deleteWeights, deletedSince } from './lib/weights.mjs';
 import { normalizeGarminDay, mergeGarmin, garminSince, normalizeFetchStatus } from './lib/garmin.mjs';
-import { COACH_DEFAULTS, localDay, payloadProblem, storePayload, freshenPayload, askCoach, storeReply, sendTelegram } from './lib/coach.mjs';
+import { COACH_DEFAULTS, localDay, payloadProblem, storePayload, freshenPayload, askCoach, storeReply, sendTelegram, applyNotes } from './lib/coach.mjs';
 import { generateVapidKeys, cleanSubscription, sendPush } from './lib/webpush.mjs';
 
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 const MAX_BODY = 25 * 1024 * 1024; // Backups können ein paar MB groß werden
 
 function tokenOk(header, token) {
@@ -123,8 +123,12 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
     coachRunning = true;
     try {
       const payload = freshenPayload(entry.payload, await store.readJSON('garmin.json', []));
-      const r = await askCoach({ client: await coach.getClient(), system: coach.system, payload, previous: replies, model: coach.model || COACH_DEFAULTS.model, effort: coach.effort || COACH_DEFAULTS.effort });
+      const notes = await store.readJSON('coach-notes.json', []);
+      const r = await askCoach({ client: await coach.getClient(), system: coach.system, payload, previous: replies, notes, model: coach.model || COACH_DEFAULTS.model, effort: coach.effort || COACH_DEFAULTS.effort });
+      const memo = applyNotes(notes, r, { day, now: now() });
+      await store.writeJSON('coach-notes.json', memo.notes);
       const reply = { day, at: now(), payloadAt: entry.at, modus: payload.modus, text: r.text, model: r.model,
+        notesAdded: memo.added.map((n) => n.text), notesRemoved: memo.removed,
         tokens: r.usage ? { input: r.usage.input_tokens, output: r.usage.output_tokens } : null };
       await store.writeJSON('coach-replies.json', storeReply(replies, reply));
       if (notifyUser) {
@@ -254,7 +258,19 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
       if (req.method === 'GET' && url.pathname === '/coach/latest') {
         const replies = await store.readJSON('coach-replies.json', []);
         const state = await store.readJSON('coach-state.json', {});
-        reply(200, { now: now(), configured: coachReady, telegram: telegramReady, pushDevices: (await store.readJSON('push-subs.json', [])).length, replies: replies.slice(-7), lastRun: state.lastRun || null });
+        reply(200, { now: now(), configured: coachReady, telegram: telegramReady, pushDevices: (await store.readJSON('push-subs.json', [])).length, replies: replies.slice(-7), notes: await store.readJSON('coach-notes.json', []), lastRun: state.lastRun || null });
+        return;
+      }
+
+      // Merkliste des Coachs: ansehen, einzelne Notiz löschen
+      if (req.method === 'GET' && url.pathname === '/coach/notes') { reply(200, { notes: await store.readJSON('coach-notes.json', []) }); return; }
+      if (req.method === 'POST' && url.pathname === '/coach/notes/delete') {
+        let body;
+        try { body = JSON.parse(await readBody(req, 4096)); } catch { reply(400, { error: 'Ungültiges JSON' }); return; }
+        const notes = await store.readJSON('coach-notes.json', []);
+        const next = notes.filter((n) => n.id !== body?.id);
+        await store.writeJSON('coach-notes.json', next);
+        reply(200, { ok: true, removed: notes.length - next.length, notes: next });
         return;
       }
 

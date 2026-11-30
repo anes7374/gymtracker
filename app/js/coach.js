@@ -66,6 +66,7 @@ export async function syncCoachReplies() {
   if (!(await piConfig())) return 0;
   const data = await piCall('/coach/latest');
   await repo.setMeta('coachStatus', { configured: data.configured, telegram: data.telegram, lastRun: data.lastRun });
+  if (Array.isArray(data.notes)) await repo.setMeta('coachNotes', data.notes);
   const have = await repo.getMeta('coachReplies', {});
   let n = 0;
   for (const r of data.replies || []) {
@@ -74,6 +75,23 @@ export async function syncCoachReplies() {
     n++;
   }
   return n;
+}
+
+/** Merkliste des Coachs (frisch vom Pi, sonst der zuletzt gespeicherte Stand). */
+export async function coachNotes() {
+  try {
+    const { notes } = await piCall('/coach/notes');
+    await repo.setMeta('coachNotes', notes);
+    return { notes, offline: false };
+  } catch {
+    return { notes: await repo.getMeta('coachNotes', []), offline: true };
+  }
+}
+
+export async function deleteCoachNote(id) {
+  const { notes } = await piCall('/coach/notes/delete', { method: 'POST', body: JSON.stringify({ id }) });
+  await repo.setMeta('coachNotes', notes);
+  return notes;
 }
 
 /** Antwort für einen Tag (aus dem Speicher der App). */

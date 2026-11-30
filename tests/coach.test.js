@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { payloadProblem, storePayload, freshenPayload, buildUserMessage, askCoach, storeReply, splitTelegram, sendTelegram, localDay, KEEP_PAYLOAD_DAYS } from '../server/lib/coach.mjs';
+import { payloadProblem, storePayload, freshenPayload, buildUserMessage, askCoach, storeReply, splitTelegram, sendTelegram, localDay, KEEP_PAYLOAD_DAYS, parseCoachOutput, applyNotes, COACH_SCHEMA, NOTES_MAX } from '../server/lib/coach.mjs';
 import { createApp } from '../server/app.mjs';
 
 const P = (datum = '2026-12-01', extra = {}) => ({
@@ -76,7 +76,7 @@ test('askCoach: Anfrage an Claude, Text heraus, Ablehnung als Fehler', async () 
   const req = c.calls[0];
   assert.equal(req.model, 'claude-opus-5-5');
   assert.equal(req.system, 'Du bist Coach.');
-  assert.deepEqual(req.output_config, { effort: 'medium' });
+  assert.deepEqual(req.output_config, { effort: 'medium', format: { type: 'json_schema', schema: COACH_SCHEMA } });
   assert.equal(req.fallbacks, 'default');
   assert.deepEqual(req.betas, ['server-side-fallback-2026-07-01']);
   assert.equal(req.thinking, undefined);
@@ -207,4 +207,59 @@ test('HTTP: Push – Gerät anmelden, Bericht als Mitteilung, abgelaufenes Abo v
   status = 410; // Gerät hat Benachrichtigungen abgeschaltet
   await post('/push/test', {});
   assert.equal((await get('/coach/latest')).pushDevices, 0);
+});
+
+
+test('parseCoachOutput: JSON mit Bericht und Notizen, sonst ganzer Text als Bericht', () => {
+  assert.deepEqual(parseCoachOutput(JSON.stringify({ bericht: ' Gut. ', merken: ['Knie empfindlich', ' ', 3], erledigt: ['n1'] })),
+    { bericht: 'Gut.', merken: ['Knie empfindlich'], erledigt: ['n1'] });
+  assert.deepEqual(parseCoachOutput('Einfach Text'), { bericht: 'Einfach Text', merken: [], erledigt: [] });
+  assert.deepEqual(parseCoachOutput('{"anders":1}'), { bericht: '{"anders":1}', merken: [], erledigt: [] });
+});
+
+test('applyNotes: Neues dazu, Erledigtes raus, keine Doppelten, höchstens 2 pro Bericht und 15 insgesamt', () => {
+  let r = applyNotes([], { merken: ['Knie seit 3.12. empfindlich', 'knie seit 3.12. EMPFINDLICH', 'Dritte'], erledigt: [] }, { day: '2026-12-03', now: 1 });
+  assert.deepEqual(r.notes.map((n) => [n.id, n.text]), [['n1', 'Knie seit 3.12. empfindlich']]);
+  r = applyNotes(r.notes, { merken: ['Schläft am Wochenende spät'], erledigt: ['n1', 'gibts-nicht'] }, { day: '2026-12-05', now: 2 });
+  assert.deepEqual(r.notes.map((n) => [n.id, n.day, n.text]), [['n2', '2026-12-05', 'Schläft am Wochenende spät']]);
+  assert.equal(r.removed, 1);
+  // IDs laufen weiter, auch wenn alte gelöscht wurden
+  r = applyNotes(r.notes, { merken: ['Neu'] }, { day: '2026-12-06' });
+  assert.equal(r.notes[1].id, 'n3');
+  let many = [];
+  for (let i = 0; i < 20; i++) many = applyNotes(many, { merken: ['Notiz ' + i] }, { day: '2026-12-01' }).notes;
+  assert.equal(many.length, NOTES_MAX);
+  assert.equal(many[0].text, 'Notiz 5');
+  assert.equal(applyNotes([], { merken: ['x'.repeat(500)] }, { day: 'd' }).notes[0].text.length, 200);
+});
+
+test('buildUserMessage: Merkliste mit IDs, leer wird gesagt', () => {
+  assert.match(buildUserMessage(P(), [], [{ id: 'n4', day: '2026-11-28', text: 'Knie empfindlich' }]), /- \[n4\] 2026-11-28: Knie empfindlich/);
+  assert.match(buildUserMessage(P()), /Merkliste ist noch leer/);
+});
+
+test('HTTP: Merkliste – Coach schreibt Notizen, nächster Bericht bekommt sie, Löschen geht', async (t) => {
+  const answers = [
+    { bericht: 'Tag 1', merken: ['Knie seit 1.12. empfindlich'], erledigt: [] },
+    { bericht: 'Tag 2', merken: [], erledigt: ['n1'] },
+  ];
+  const calls = [];
+  const client = { beta: { messages: { create: async (req) => { calls.push(req); return { model: req.model, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(answers[calls.length - 1]) }] }; } } } };
+  const { post, get, clock } = await startApp(t, { system: 'Coach', getClient: async () => client });
+  await post('/coach/payload', { payload: P('2026-12-01') });
+  let r = await post('/coach/run', { day: '2026-12-01' });
+  assert.equal(r.body.reply.text, 'Tag 1');
+  assert.deepEqual(r.body.reply.notesAdded, ['Knie seit 1.12. empfindlich']);
+  assert.deepEqual((await get('/coach/latest')).notes.map((n) => n.text), ['Knie seit 1.12. empfindlich']);
+
+  clock.now += 86400000;
+  await post('/coach/payload', { payload: P('2026-12-02') });
+  r = await post('/coach/run', { day: '2026-12-02' });
+  assert.match(calls[1].messages[0].content, /\[n1\] 2026-12-01: Knie seit 1\.12\. empfindlich/);
+  assert.match(calls[1].messages[0].content, /--- 2026-12-01 ---\nTag 1/);
+  assert.equal(r.body.reply.notesRemoved, 1);
+  assert.deepEqual((await get('/coach/notes')).notes, []);
+
+  // Löschen von Hand
+  assert.equal((await post('/coach/notes/delete', { id: 'gibts-nicht' })).body.removed, 0);
 });
