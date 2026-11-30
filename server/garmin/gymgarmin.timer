@@ -2,7 +2,7 @@
 Description=GymTracker: Garmin-Tageswerte regelmäßig abholen
 
 [Timer]
-OnCalendar=*-*-* 06,07,08,09,10,12,15,18,21,23:20
+OnCalendar=*-*-* 06..23:20
 RandomizedDelaySec=240
 Persistent=true
 

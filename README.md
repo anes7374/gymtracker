@@ -122,7 +122,7 @@ Ein kleiner Dienst auf einem Raspberry Pi (`server/`, ohne Abhängigkeiten, syst
 - `POST /garmin`, `GET /garmin?since=` – Garmin-Tageswerte (Schlaf, Schlafscore, HRV, Ruhepuls, Body Battery, Stress, Schritte)
 
 **Garmin** (`server/garmin/`): Ein Python-Skript (inoffizielle Bibliothek `python-garminconnect`, eigene venv unter
-`/opt/gymgarmin`, Systembenutzer `gymgarmin`) holt per systemd-Timer morgens stündlich, danach alle paar Stunden die
+`/opt/gymgarmin`, Systembenutzer `gymgarmin`) holt per systemd-Timer stündlich (6–23 Uhr) die
 letzten 3 Tage und gibt sie an den Dienst weiter; die Umwandlung macht `server/lib/garmin.mjs` (mit Tests). Einmalige
 Anmeldung im Terminal (Passwort wird nicht gespeichert, nur Tokens unter `/var/lib/gymgarmin/tokens`):
 
