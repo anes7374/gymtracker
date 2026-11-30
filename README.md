@@ -135,7 +135,7 @@ Läuft die Anmeldung ab, zeigt die App auf der Trainings-Startseite einen Hinwei
 
 **KI-Coach** (`server/lib/coach.mjs`, `server/coach/`): Die App schickt ihre Tagesdaten (`coachPayload`, wie „Daten“ im
 Tagesbericht) bei jeder Änderung und beim Verlassen an `POST /coach/payload`. Ein systemd-Timer (`gymcoach.timer`,
-21:45 und 23:30) ruft `POST /coach/run` auf: der Pi fragt Claude (`claude-opus-5-5`, Effort `medium`, serverseitige
+22:30 und 23:30) ruft `POST /coach/run` auf: der Pi fragt Claude (`claude-opus-5-5`, Effort `medium`, serverseitige
 Ausweichmodelle bei Ablehnung) mit dem Coach-Prompt und meldet die Antwort per **Web-Push** an die App (optional zusätzlich per Telegram-Bot).
 Sonntags kommt der Wochenrückblick. In der App: Karte „Coach“ auf Ernährung → Heute, „Coach fragen“ im Tag-Menü und im Tagesbericht.
 

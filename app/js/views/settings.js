@@ -249,7 +249,7 @@ async function piSection() {
   });
   return section('Raspberry Pi',
     h('div', { class: 'setting-block' },
-      h('p', { class: 'muted small', style: { margin: 0 } }, 'Holt dein Gewicht aus Apple Health (über den iOS-Kurzbefehl) und Schlaf, HRV, Ruhepuls und Schritte von Garmin, schickt deine Tagesdaten an den KI-Coach (Abendbericht um 21:45 per Telegram) und speichert automatisch ein Backup auf deinem Pi. Der Schlüssel bleibt nur auf diesem Gerät.'),
+      h('p', { class: 'muted small', style: { margin: 0 } }, 'Holt dein Gewicht aus Apple Health (über den iOS-Kurzbefehl) und Schlaf, HRV, Ruhepuls und Schritte von Garmin, schickt deine Tagesdaten an den KI-Coach (Abendbericht um 22:30 als Mitteilung) und speichert automatisch ein Backup auf deinem Pi. Der Schlüssel bleibt nur auf diesem Gerät.'),
       h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Adresse'), url),
       h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Schlüssel'), token),
       h('button', { class: 'btn primary block', onclick: saveAndTest }, 'Speichern & Verbindung testen'),
@@ -270,8 +270,8 @@ async function pushBlock() {
   const info = h('p', { class: 'muted small', style: { margin: 0 } });
   const actions = h('div', { class: 'quick-actions' });
   const TEXT = {
-    on: '🔔 An – der Coach-Bericht kommt um 21:45 als Mitteilung.',
-    off: 'Aus. Schalte sie ein, um um 21:45 über den Coach-Bericht benachrichtigt zu werden.',
+    on: '🔔 An – der Coach-Bericht kommt um 22:30 als Mitteilung.',
+    off: 'Aus. Schalte sie ein, um um 22:30 über den Coach-Bericht benachrichtigt zu werden.',
     denied: 'Blockiert. Erlauben unter iPhone-Einstellungen → Mitteilungen → GymTracker.',
     unsupported: 'Dieses Gerät/dieser Browser unterstützt keine Benachrichtigungen.',
     'need-homescreen': 'Geht auf dem iPhone nur in der Home-Bildschirm-App, nicht in Safari.',

@@ -1,4 +1,4 @@
-// Push-Benachrichtigungen vom Pi (z. B. Coach-Bericht um 21:45).
+// Push-Benachrichtigungen vom Pi (z. B. Coach-Bericht um 22:30).
 // iPhone: nur in der Home-Bildschirm-App (iOS 16.4+), nicht in Safari.
 
 import * as repo from './repo.js';

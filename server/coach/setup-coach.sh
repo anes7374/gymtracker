@@ -65,4 +65,4 @@ case "$RES" in
   *'"delivered":0'*|'') echo "Noch kein Gerät für Benachrichtigungen angemeldet – in der App unter Mehr → Raspberry Pi → Benachrichtigungen einschalten.";;
   *) echo "Test-Mitteilung geschickt – sie sollte gleich auf dem iPhone erscheinen.";;
 esac
-echo "Fertig. Der Abendbericht kommt täglich um 21:45 (Nachzügler 23:30)."
+echo "Fertig. Der Abendbericht kommt täglich um 22:30 (Nachzügler 23:30)."

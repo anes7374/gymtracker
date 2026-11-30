@@ -35,7 +35,7 @@ async function pushHint() {
   if ((await pushState()) !== 'off') return null;
   const btn = h('button', { class: 'text-btn small', onclick: () => {
     enablePush().then(() => { toast('🔔 Benachrichtigungen an'); btn.remove(); }).catch((err) => toast(err.message));
-  } }, '🔔 Benachrichtigung um 21:45 einschalten');
+  } }, '🔔 Benachrichtigung um 22:30 einschalten');
   return btn;
 }
 
@@ -82,5 +82,5 @@ async function coachCardInner(day, isToday) {
   return h('button', { class: 'card hint coach-ask', onclick: () => askCoachFlow(day) },
     icon('chat'),
     h('span', null, h('strong', null, 'Coach fragen'), h('br'),
-      isToday ? 'Der Abendbericht kommt automatisch um 21:45 – oder jetzt sofort.' : 'Bericht für diesen Tag anfordern.'));
+      isToday ? 'Der Abendbericht kommt automatisch um 22:30 – oder jetzt sofort.' : 'Bericht für diesen Tag anfordern.'));
 }
