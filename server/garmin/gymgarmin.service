@@ -1,0 +1,26 @@
+[Unit]
+Description=GymTracker: Garmin-Tageswerte abholen
+After=network-online.target gymtracker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=gymgarmin
+Group=gymgarmin
+EnvironmentFile=/etc/gymtracker/env
+Environment=GARMIN_TOKENS=/var/lib/gymgarmin/tokens
+ExecStart=/opt/gymgarmin/venv/bin/python /opt/gymgarmin/garmin_fetch.py
+TimeoutStartSec=180
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/gymgarmin
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryMax=300M

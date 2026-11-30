@@ -13,6 +13,7 @@ import { plateaus } from '../lib/stats.js';
 import { fmtNum, fmtRelativeDay, fmtClock, count } from '../lib/format.js';
 import { SAMPLE_TEMPLATES } from '../lib/exercises-data.js';
 import { fatigueCard } from '../ui/insights.js';
+import { recoveryCard, garminProblemHint } from '../ui/recovery-card.js';
 
 // Läuft die App in Safari statt als Home-Bildschirm-App? (Getrennte Daten!)
 const IS_IOS = typeof navigator !== 'undefined' &&
@@ -92,6 +93,11 @@ export async function homeView() {
       h('span', { class: 'stat-value' }, `${week.count} / ${weeklyGoal}`, week.count >= weeklyGoal ? ' ✓' : ''),
       h('div', { class: 'meter small' }, h('div', { class: 'meter-fill' + (week.count >= weeklyGoal ? ' met' : ''), style: { width: Math.min(100, (week.count / weeklyGoal) * 100) + '%' } }))),
     h('div', { class: 'stat' }, h('span', { class: 'stat-label' }, 'Volumen diese Woche'), h('span', { class: 'stat-value' }, fmtNum(week.volume, 0) + ' kg'))));
+
+  // Erholung (Garmin über den Pi) – nur, wenn Daten da sind
+  const [recovery, garminHint] = await Promise.all([recoveryCard(), garminProblemHint()]);
+  if (recovery) body.append(recovery);
+  if (garminHint) body.append(garminHint);
 
   // Ermüdung: mehrere Übungen gleichzeitig schwächer (ausblendbar für 2 Wochen)
   const fatigue = await fatigueCard(workouts, { compact: true });

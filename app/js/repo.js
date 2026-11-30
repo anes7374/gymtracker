@@ -39,6 +39,7 @@ let rcCache = null;   // Rezepte, nach Name
 let flCache = null;   // Ernährungstagebuch, neueste zuerst
 let dnCache = null;   // Tagesnotizen, Map day -> Eintrag
 let mlCache = null;   // gespeicherte Mahlzeiten, nach Name
+let gmCache = null;   // Garmin-Tageswerte, nach Tag aufsteigend
 let settingsCache = null;
 
 export async function init() {
@@ -485,6 +486,19 @@ export async function saveDayNote(day, text) {
   dnCache = null;
 }
 
+// --- Garmin-Tageswerte (Schlaf, HRV, Ruhepuls, Schritte – vom Pi) ---------------
+
+export async function garminDays() {
+  if (!gmCache) gmCache = (await db.getAll('garmin')).sort((a, b) => a.day.localeCompare(b.day));
+  return gmCache;
+}
+
+export async function saveGarminDays(list) {
+  if (!list.length) return;
+  await db.putMany('garmin', list);
+  gmCache = null;
+}
+
 // --- Meta & Einstellungen ----------------------------------------------------
 
 export async function getMeta(key, fallback = null) {
@@ -535,6 +549,7 @@ export async function exportAll() {
     daynotes: [...(await dayNotes()).values()],
     meals: await meals(),
     wochenplan: await wochenplan(),
+    garmin: await garminDays(),
   };
 }
 
@@ -542,8 +557,9 @@ export async function exportAll() {
 export async function importBackup(incoming, mode) {
   const current = await exportAll();
   const next = planBackupImport(current, incoming, mode, BUILTIN_IDS);
-  await db.tx(['exercises', 'templates', 'workouts', 'meta', 'measurements', 'foods', 'recipes', 'foodlog', 'daynotes', 'meals'], 'readwrite', (s) => {
-    for (const name of ['exercises', 'templates', 'workouts', 'measurements', 'foods', 'recipes', 'foodlog', 'daynotes', 'meals']) s[name].clear();
+  await db.tx(['exercises', 'templates', 'workouts', 'meta', 'measurements', 'foods', 'recipes', 'foodlog', 'daynotes', 'meals', 'garmin'], 'readwrite', (s) => {
+    for (const name of ['exercises', 'templates', 'workouts', 'measurements', 'foods', 'recipes', 'foodlog', 'daynotes', 'meals', 'garmin']) s[name].clear();
+    for (const g of next.garmin || []) s.garmin.put(g);
     for (const m of next.meals || []) s.meals.put(m);
     if (next.wochenplan) s.meta.put({ key: 'wochenplan', value: next.wochenplan });
     for (const n of next.daynotes || []) s.daynotes.put(n);
@@ -557,7 +573,7 @@ export async function importBackup(incoming, mode) {
     for (const m of next.measurements || []) s.measurements.put(m);
     s.meta.put({ key: 'settings', value: next.settings });
   });
-  exCache = woCache = tpCache = msCache = settingsCache = fdCache = rcCache = flCache = dnCache = mlCache = null;
+  exCache = woCache = tpCache = msCache = settingsCache = fdCache = rcCache = flCache = dnCache = mlCache = gmCache = null;
   await init();
   return next;
 }
@@ -577,6 +593,6 @@ export async function clearAll() {
   await db.tx(db.STORES, 'readwrite', (s) => {
     for (const name of db.STORES) s[name].clear();
   });
-  exCache = woCache = tpCache = msCache = settingsCache = fdCache = rcCache = flCache = dnCache = mlCache = null;
+  exCache = woCache = tpCache = msCache = settingsCache = fdCache = rcCache = flCache = dnCache = mlCache = gmCache = null;
   await init();
 }

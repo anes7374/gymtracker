@@ -4,15 +4,15 @@
 import { parseNumber } from './format.js';
 
 export const BACKUP_FORMAT = 'gymtracker-backup';
-export const BACKUP_VERSION = 6; // 2: Ernährung (foods, recipes, foodlog), 3: Tagesnotizen, 4: gespeicherte Mahlzeiten, 5: Wochenplan, 6: Zutaten-Momentaufnahme je Eintrag
+export const BACKUP_VERSION = 7; // 2: Ernährung (foods, recipes, foodlog), 3: Tagesnotizen, 4: gespeicherte Mahlzeiten, 5: Wochenplan, 6: Zutaten-Momentaufnahme je Eintrag, 7: Garmin-Tageswerte
 
 /** Erzeugt das Backup-Objekt aus allen Daten. */
-export function createBackup({ exercises = [], templates = [], workouts = [], settings = {}, measurements = [], foods = [], recipes = [], foodlog = [], daynotes = [], meals = [], wochenplan = null }, now = Date.now()) {
+export function createBackup({ exercises = [], templates = [], workouts = [], settings = {}, measurements = [], foods = [], recipes = [], foodlog = [], daynotes = [], meals = [], wochenplan = null, garmin = [] }, now = Date.now()) {
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: new Date(now).toISOString(),
-    data: { exercises, templates, workouts, settings, measurements, foods, recipes, foodlog, daynotes, meals, wochenplan },
+    data: { exercises, templates, workouts, settings, measurements, foods, recipes, foodlog, daynotes, meals, wochenplan, garmin },
   };
 }
 
@@ -52,7 +52,9 @@ function cleanMeasurement(m) {
   if (!m || typeof m !== 'object' || !id(m.id) || num(m.date) == null) return null;
   const out = { id: m.id, date: num(m.date) };
   for (const k of MEASURE_KEYS) { const v = num(m[k]); if (v != null && v > 0) out[k] = v; }
-  return Object.keys(out).length > 2 ? out : null;
+  if (Object.keys(out).length <= 2) return null;
+  if (m.source === 'health') out.source = 'health';
+  return out;
 }
 
 const nonNeg = (v) => { const x = num(v); return x != null && x >= 0 ? x : null; };
@@ -135,6 +137,31 @@ function cleanWochenplan(p) {
       }));
   }
   return { version: 1, importedAt: num(p.importedAt) ?? 0, days };
+}
+
+// Garmin-Tageswerte: nur bekannte Felder, nur Zahlen bzw. kurze Texte
+const GARMIN_GROUPS = {
+  sleep: ['minutes', 'deep', 'light', 'rem', 'awake', 'score', 'hrv', 'respiration'],
+  hrv: ['lastNight', 'weekly'],
+  intensity: ['moderate', 'vigorous'],
+  bodyBattery: ['high', 'low', 'wake'],
+};
+function cleanGarminDay(g) {
+  if (!g || typeof g !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(str(g.day))) return null;
+  const out = { day: g.day };
+  for (const k of ['restingHr', 'steps', 'stepGoal', 'activeKcal', 'stress', 'updatedAt']) { const v = nonNeg(g[k]); if (v != null) out[k] = v; }
+  for (const [grp, keys] of Object.entries(GARMIN_GROUPS)) {
+    if (!g[grp] || typeof g[grp] !== 'object') continue;
+    const o = {};
+    for (const k of keys) { const v = nonNeg(g[grp][k]); if (v != null) o[k] = v; }
+    if (grp === 'sleep') {
+      for (const k of ['start', 'end']) if (/^\d{2}:\d{2}$/.test(str(g.sleep[k]))) o[k] = g.sleep[k];
+      if (/^[A-Z_]{2,20}$/.test(str(g.sleep.quality))) o.quality = g.sleep.quality;
+    }
+    if (grp === 'hrv' && /^[A-Z_]{2,20}$/.test(str(g.hrv.status))) o.status = g.hrv.status;
+    if (Object.keys(o).length) out[grp] = o;
+  }
+  return Object.keys(out).length > 1 ? out : null;
 }
 
 function cleanDayNote(n) {
@@ -237,6 +264,7 @@ export function parseBackup(text) {
   const dn = cleanList(obj.data.daynotes, cleanDayNote);
   const mm = cleanList(obj.data.meals, cleanMeal);
   const wp = obj.data.wochenplan == null ? null : cleanWochenplan(obj.data.wochenplan);
+  const gm = cleanList(obj.data.garmin, cleanGarminDay);
   const settings = obj.data.settings && typeof obj.data.settings === 'object' && !Array.isArray(obj.data.settings)
     ? { ...obj.data.settings } : {};
   return {
@@ -252,7 +280,8 @@ export function parseBackup(text) {
     daynotes: dn.ok,
     meals: mm.ok,
     wochenplan: wp,
-    invalid: ex.invalid + tp.invalid + wo.invalid + ms.invalid + fd.invalid + rc.invalid + fl.invalid + dn.invalid + mm.invalid,
+    garmin: gm.ok,
+    invalid: ex.invalid + tp.invalid + wo.invalid + ms.invalid + fd.invalid + rc.invalid + fl.invalid + dn.invalid + mm.invalid + gm.invalid,
   };
 }
 
@@ -282,6 +311,7 @@ export function planBackupImport(current, incoming, mode, builtinIds = new Set()
       daynotes: incoming.daynotes || [],
       meals: incoming.meals || [],
       wochenplan: incoming.wochenplan ?? null,
+      garmin: incoming.garmin || [],
       settings: { ...current.settings, ...incoming.settings },
     };
   }
@@ -298,6 +328,12 @@ export function planBackupImport(current, incoming, mode, builtinIds = new Set()
     // Wochenplan: der zuletzt importierte gewinnt
     wochenplan: (incoming.wochenplan?.importedAt ?? -1) > (current.wochenplan?.importedAt ?? -1) ? incoming.wochenplan : current.wochenplan ?? null,
     daynotes: [...new Map([...(current.daynotes || []), ...(incoming.daynotes || [])].map((n) => [n.day, n])).values()],
+    // Garmin: je Tag der neuere Stand
+    garmin: [...[...(current.garmin || []), ...(incoming.garmin || [])].reduce((map, g) => {
+      const cur = map.get(g.day);
+      if (!cur || (g.updatedAt || 0) >= (cur.updatedAt || 0)) map.set(g.day, g);
+      return map;
+    }, new Map()).values()],
     settings: current.settings,
   };
 }

@@ -12,6 +12,7 @@ import { MEALS, daySummary, rescaleEntry, makeEntry, dailyTotals, averageLogged 
 import { bulkAdvice, dailyWeights, rollingAverage } from '../lib/bulk.js';
 import { dailyReportText } from '../lib/daily-report.js';
 import { coachPayload } from '../lib/coach-data.js';
+import { recoveryFor } from '../lib/recovery.js';
 import { ingredientsOfEntry, ingredientMacros, rescaleIngredientEntry } from '../lib/recipe-entry.js';
 import { recipeEntrySheet, saveRecipeEntry } from '../ui/recipe-sheet.js';
 import { planCard, importPlanFlow, undoPlanFlow } from '../ui/plan-ui.js';
@@ -311,7 +312,9 @@ async function reportSheet(day, ts, entries, summary) {
   const weekStart = startOfWeek(ts);
   const weekFood = averageLogged(dailyTotals(await repo.foodLog(), weekStart, ts));
   const trainings = (await repo.workouts()).filter((w) => w.startedAt >= weekStart && w.startedAt < addDays(weekStart, 7)).length;
+  const garmin = await repo.garminDays();
   const text = dailyReportText({
+    recovery: recoveryFor(garmin, day),
     day: ts, summary, entries,
     weight: { today: todayW?.y ?? null, avg7: avg?.y ?? null },
     note: await repo.dayNote(day),
@@ -330,7 +333,7 @@ async function reportSheet(day, ts, entries, summary) {
       day, workouts: await repo.workouts(), prInfo, foodLog: await repo.foodLog(),
       goals: settings.nutritionGoals, measurements: ms, rule: settings.bulkRule, notes: await repo.dayNotes(),
       ranges: settings.repRanges || {}, stepOf: (id) => settings.weightSteps?.[id] ?? 2.5,
-      nameOf: (id) => repo.exerciseName(id), exerciseOf: (id) => ex.get(id),
+      nameOf: (id) => repo.exerciseName(id), exerciseOf: (id) => ex.get(id), garmin,
     });
     copyText(JSON.stringify(payload, null, 1), 'Daten kopiert');
   };

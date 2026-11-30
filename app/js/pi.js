@@ -1,4 +1,5 @@
-// Verbindung zum Raspberry Pi: Gewichte aus Apple Health abholen, Backups senden.
+// Verbindung zum Raspberry Pi: Gewichte aus Apple Health und Garmin-Tageswerte
+// abholen, Backups senden.
 // Adresse und Schlüssel liegen im meta-Speicher (NICHT im Backup – der Schlüssel
 // soll nicht mit einer Backup-Datei herumwandern).
 
@@ -62,6 +63,22 @@ export async function syncWeights() {
   return put.length;
 }
 
+/**
+ * Garmin-Tageswerte (Schlaf, HRV, Ruhepuls, Schritte) vom Pi holen.
+ * Rückgabe: { count, status } – status = Meldung des Abholskripts (z. B. Anmeldung abgelaufen).
+ */
+export async function syncGarmin() {
+  const cfg = await piConfig();
+  if (!cfg) return { count: 0, status: null };
+  const since = await repo.getMeta('piGarminSince', 0);
+  const data = await call(cfg, `/garmin?since=${since}`);
+  const days = (data.days || []).filter((d) => d && /^\d{4}-\d{2}-\d{2}$/.test(d.day));
+  if (days.length) await repo.saveGarminDays(days);
+  await repo.setMeta('piGarminSince', data.now);
+  await repo.setMeta('piGarminStatus', data.status || null);
+  return { count: days.length, status: data.status || null };
+}
+
 /** Komplettes Backup an den Pi senden. */
 export async function backupToPi() {
   const cfg = await piConfig();
@@ -88,6 +105,10 @@ export async function autoPi({ force = false } = {}) {
       if (/^\/(food|body)/.test(currentPath())) refresh();
     }
   } catch { /* offline oder Pi aus – nächstes Mal */ }
+  try {
+    const g = await syncGarmin();
+    if (g.count && /^\/($|food|body|home)/.test(currentPath())) refresh();
+  } catch { /* nächstes Mal */ }
   try {
     if (backupDue({ lastBackupAt: await repo.getMeta('piLastBackup', 0), lastChangeAt: repo.lastChangeAt() })) await backupToPi();
   } catch { /* nächstes Mal */ }

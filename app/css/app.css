@@ -1257,3 +1257,14 @@ body[data-area="food"] .area-btn.active { color: var(--success-text); }
 .ing-line span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .ing-line span:last-child { flex: none; font-size: 14px; }
 .entry-line > .entry-row { border-top: 0; }
+
+/* ---------- Erholung (Garmin) ---------- */
+.recovery-card { display: flex; flex-direction: column; gap: 10px; }
+.rec-head { display: flex; justify-content: space-between; align-items: baseline; }
+.rec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.rec-tile { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 8px 10px; border-radius: 12px; background: var(--surface-2); }
+.rec-value { font-size: 20px; font-weight: 700; white-space: nowrap; }
+.rec-sub { font-size: 13px; line-height: 1.3; color: var(--text-3); }
+.rec-tile.good .rec-sub { color: var(--success-text); }
+.rec-tile.low .rec-sub { color: var(--warm); }
+.rec-foot { margin: 0; }

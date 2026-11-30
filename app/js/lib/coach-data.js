@@ -1,12 +1,13 @@
 // Datenpaket für den KI-Coach: alles fertig berechnet, damit das Modell nur
 // erklärt und nichts selbst rechnet. Rein, ohne DOM – auch in Node testbar.
-// Schlaf (Garmin) kommt später vom Pi dazu.
+// Schlaf/Erholung kommt von Garmin über den Pi (lib/recovery.js).
 
 import { daySummary, dailyTotals, MEALS } from './nutrition.js';
 import { bulkAdvice, bulkWarnings, dailyWeights, rollingAverage } from './bulk.js';
 import { isCountable, sessionStats, progressionTarget, prLabel } from './calc.js';
 import { plateaus, recentPRs, dayKey, addDays, startOfWeek } from './stats.js';
 import { fatigueSignal } from './analysis.js';
+import { recoveryFor, coachSleep } from './recovery.js';
 
 const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
 const r1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
@@ -29,11 +30,13 @@ const RULE_TEXT = {
 /**
  * input: { day (YYYY-MM-DD), now, workouts (neueste zuerst egal), prInfo, foodLog,
  *          goals, measurements, rule, notes (Map day -> {text}), ranges (Wdh.-Ziele je Übung),
- *          steps (Gewichtsschritt je Übung), nameOf(exerciseId), exerciseOf(exerciseId) }
+ *          steps (Gewichtsschritt je Übung), nameOf(exerciseId), exerciseOf(exerciseId),
+ *          garmin (Garmin-Tageswerte vom Pi) }
  */
 export function coachPayload(input) {
   const { day, now = Date.now(), workouts = [], prInfo = new Map(), foodLog = [], goals, measurements = [], rule, notes = new Map(),
-    ranges = {}, stepOf = () => 2.5, nameOf = (id) => id, exerciseOf = () => null } = input;
+    ranges = {}, stepOf = () => 2.5, nameOf = (id) => id, exerciseOf = () => null, garmin = [] } = input;
+  const garminByDay = new Map(garmin.map((x) => [x.day, x]));
   const [y, m, d] = day.split('-').map(Number);
   const dayTs = new Date(y, m - 1, d, 12).getTime();
   const dayEnd = new Date(y, m - 1, d, 23, 59, 59).getTime();
@@ -127,6 +130,11 @@ export function coachPayload(input) {
       kcal: f?.count ? f.kcal : null, protein_g: f?.count ? Math.round(f.protein) : null,
       carbs_g: f?.count ? Math.round(f.carbs) : null, fett_g: f?.count ? Math.round(f.fat) : null,
       training: workouts.filter((w) => dayKey(w.startedAt) === k).map((w) => w.name).join(', ') || null,
+      schlaf_h: garminByDay.get(k)?.sleep ? r1(garminByDay.get(k).sleep.minutes / 60) : null,
+      schlaf_score: garminByDay.get(k)?.sleep?.score ?? null,
+      ruhepuls: garminByDay.get(k)?.restingHr ?? null,
+      hrv_ms: garminByDay.get(k)?.hrv?.lastNight ?? null,
+      schritte: garminByDay.get(k)?.steps ?? null,
       notiz: notes.get(k)?.text || null,
     });
   }
@@ -164,7 +172,7 @@ export function coachPayload(input) {
     letzte_7_tage: letzte7,
     kraft,
     woche,
-    schlaf: null, // kommt vom Pi (Garmin)
+    schlaf: coachSleep(recoveryFor(garmin, day)), // Garmin über den Pi; null = keine Daten
     hinweis_daten: 'Essens-Uhrzeiten sind Eintragszeiten. Fehlende Werte = nicht erfasst.',
   };
 }

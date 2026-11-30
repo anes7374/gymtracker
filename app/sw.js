@@ -47,6 +47,8 @@ const ASSETS = [
   './js/lib/plan-import.js',
   './js/lib/recipe-entry.js',
   './js/lib/pi-sync.js',
+  './js/lib/recovery.js',
+  './js/ui/recovery-card.js',
   './js/ui/dom.js',
   './js/ui/icons.js',
   './js/ui/sheets.js',

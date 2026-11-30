@@ -1,9 +1,9 @@
 // Schlanker Promise-Wrapper um IndexedDB.
 
 const DB_NAME = 'gymtracker';
-const DB_VERSION = 5; // 2: Körpermaße, 3: Ernährung (foods, recipes, foodlog), 4: Tagesnotizen, 5: gespeicherte Mahlzeiten (meals)
+const DB_VERSION = 6; // 2: Körpermaße, 3: Ernährung (foods, recipes, foodlog), 4: Tagesnotizen, 5: gespeicherte Mahlzeiten (meals), 6: Garmin-Tageswerte
 
-export const STORES = ['exercises', 'templates', 'workouts', 'meta', 'measurements', 'foods', 'recipes', 'foodlog', 'daynotes', 'meals'];
+export const STORES = ['exercises', 'templates', 'workouts', 'meta', 'measurements', 'foods', 'recipes', 'foodlog', 'daynotes', 'meals', 'garmin'];
 
 let dbPromise = null;
 
@@ -33,6 +33,7 @@ export function openDB() {
       }
       if (!db.objectStoreNames.contains('daynotes')) db.createObjectStore('daynotes', { keyPath: 'day' });
       if (!db.objectStoreNames.contains('meals')) db.createObjectStore('meals', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('garmin')) db.createObjectStore('garmin', { keyPath: 'day' });
     };
     req.onsuccess = () => {
       const db = req.result;

@@ -4,6 +4,7 @@
 import { MEALS } from './nutrition.js';
 import { isCountable } from './calc.js';
 import { fmtNum, fmtDate, fmtSet, fmtDuration } from './format.js';
+import { recoveryLine } from './recovery.js';
 
 const ADVICE = { up: 'mehr essen', ok: 'passt', down: 'weniger essen', insufficient: 'zu wenig Messungen', settling: 'Eingewöhnung, noch keine Anpassung' };
 const signed = (v, d, unit) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmtNum(Math.abs(v), d)}${unit}`;
@@ -13,8 +14,9 @@ const signed = (v, d, unit) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmtNum(Ma
  * weight: { today, avg7 } (kg oder null) · advice: bulkAdvice(...) oder null
  * workouts: Trainings des Tages · nameOf(exerciseId) · prCount(workout)
  * week: { trainings, loggedDays, kcal, protein } (Ø der laufenden Woche)
+ * recovery: recoveryFor(...) oder null (Garmin)
  */
-export function dailyReportText({ day, summary, entries = [], weight = null, advice = null, workouts = [], nameOf = (id) => id, prCount = () => 0, week = null, note = '' }) {
+export function dailyReportText({ day, summary, entries = [], weight = null, advice = null, workouts = [], nameOf = (id) => id, prCount = () => 0, week = null, note = '', recovery = null }) {
   const L = [`Tagesbericht ${fmtDate(day)}`, ''];
 
   // Gewicht
@@ -30,6 +32,10 @@ export function dailyReportText({ day, summary, entries = [], weight = null, adv
   } else if (advice) {
     L.push(`  Bulk-Regel: ${ADVICE.insufficient}`);
   }
+
+  // Erholung (Garmin)
+  const rec = recoveryLine(recovery);
+  if (rec) L.push('', `Erholung: ${rec}`);
 
   // Essen
   if (summary && entries.length) {

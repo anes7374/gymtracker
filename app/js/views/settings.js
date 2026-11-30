@@ -16,7 +16,7 @@ import { parseStrongCSV, planStrongImport } from '../lib/strong-csv.js';
 import { fmtClock, fmtNum, fmtDateShort, fmtRelativeDay, count, parseNumber } from '../lib/format.js';
 import { DEFAULT_BULK_RULE } from '../lib/bulk.js';
 import { DEFAULT_PI_URL } from '../lib/pi-sync.js';
-import { savePiConfig, piStatus, syncWeights, backupToPi } from '../pi.js';
+import { savePiConfig, piStatus, syncWeights, syncGarmin, backupToPi } from '../pi.js';
 import { DEFAULT_GOALS, carbsGoal } from '../lib/nutrition.js';
 
 const REST_PRESETS = [60, 90, 120, 150, 180, 240];
@@ -242,16 +242,22 @@ async function piSection() {
     await savePiConfig({ url: url.value, token: token.value.trim() || null });
     token.value = '';
     const st = await piStatus();
-    return `✓ Verbunden (Dienst ${st.version}) · ${st.weights} Gewichte auf dem Pi · ${st.backups.length ? 'Backups vorhanden' : 'noch kein Backup'}`;
+    const garmin = st.garmin ? (st.garmin.ok ? ` · Garmin ✓ (${st.garminDays} Tage)` : ` · Garmin ⚠️ ${st.garmin.message || 'Problem'}`) : '';
+    return `✓ Verbunden (Dienst ${st.version}) · ${st.weights} Gewichte auf dem Pi · ${st.backups.length ? 'Backups vorhanden' : 'noch kein Backup'}${garmin}`;
   });
   return section('Raspberry Pi',
     h('div', { class: 'setting-block' },
-      h('p', { class: 'muted small', style: { margin: 0 } }, 'Holt dein Gewicht aus Apple Health (über den iOS-Kurzbefehl) und speichert automatisch ein Backup auf deinem Pi. Der Schlüssel bleibt nur auf diesem Gerät.'),
+      h('p', { class: 'muted small', style: { margin: 0 } }, 'Holt dein Gewicht aus Apple Health (über den iOS-Kurzbefehl) und Schlaf, HRV, Ruhepuls und Schritte von Garmin und speichert automatisch ein Backup auf deinem Pi. Der Schlüssel bleibt nur auf diesem Gerät.'),
       h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Adresse'), url),
       h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Schlüssel'), token),
       h('button', { class: 'btn primary block', onclick: saveAndTest }, 'Speichern & Verbindung testen'),
       h('div', { class: 'quick-actions' },
         h('button', { class: 'chip', onclick: () => run('Hole Gewichte', async () => { const n = await syncWeights(); return n ? `✓ ${n} neue Gewichte übernommen` : '✓ Keine neuen Gewichte'; }) }, icon('import', { size: 16 }), 'Gewichte holen'),
+        h('button', { class: 'chip', onclick: () => run('Hole Garmin-Daten', async () => {
+          const g = await syncGarmin();
+          const problem = g.status && !g.status.ok ? ` · ⚠️ ${g.status.message || 'Abholen auf dem Pi fehlgeschlagen'}` : '';
+          return (g.count ? `✓ ${g.count} Garmin-Tage übernommen` : '✓ Keine neuen Garmin-Daten') + problem;
+        }) }, icon('import', { size: 16 }), 'Garmin holen'),
         h('button', { class: 'chip', onclick: () => run('Sende Backup', async () => { const r = await backupToPi(); return `✓ Backup gespeichert (${Math.round(r.size / 1024)} KB)`; }) }, icon('share', { size: 16 }), 'Backup senden'))),
     status);
 }

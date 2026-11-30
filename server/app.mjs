@@ -8,8 +8,9 @@ import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { createStore } from './lib/store.mjs';
 import { parseWeightInput, mergeWeights, weightsSince } from './lib/weights.mjs';
+import { normalizeGarminDay, mergeGarmin, garminSince, normalizeFetchStatus } from './lib/garmin.mjs';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 const MAX_BODY = 25 * 1024 * 1024; // Backups können ein paar MB groß werden
 
 function tokenOk(header, token) {
@@ -85,6 +86,31 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
         return;
       }
 
+      // Garmin-Tageswerte vom Abholskript (läuft auf dem Pi selbst)
+      if (req.method === 'POST' && url.pathname === '/garmin') {
+        let body;
+        try { body = JSON.parse(await readBody(req, 2 * 1024 * 1024)); } catch { reply(400, { error: 'Ungültiges JSON' }); return; }
+        const days = (Array.isArray(body?.days) ? body.days : []).map(normalizeGarminDay).filter(Boolean);
+        let added = 0;
+        let changed = 0;
+        if (days.length) {
+          const r = mergeGarmin(await store.readJSON('garmin.json', []), days, { now: now() });
+          ({ added, changed } = r);
+          if (added || changed) await store.writeJSON('garmin.json', r.all);
+        }
+        if (body?.status) await store.writeJSON('garmin-status.json', normalizeFetchStatus(body.status, now()));
+        reply(200, { ok: true, received: days.length, added, changed });
+        return;
+      }
+
+      // Garmin-Tageswerte für die App
+      if (req.method === 'GET' && url.pathname === '/garmin') {
+        const since = Number(url.searchParams.get('since')) || 0;
+        const all = await store.readJSON('garmin.json', []);
+        reply(200, { now: now(), days: garminSince(all, since), status: await store.readJSON('garmin-status.json', null) });
+        return;
+      }
+
       // Backup der App
       if (req.method === 'POST' && url.pathname === '/backup') {
         const raw = await readBody(req);
@@ -109,6 +135,8 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
           weights: weights.length,
           lastWeight: weights.length ? weights[weights.length - 1] : null,
           lastWeightPost: await store.readJSON('weight-last-post.json', null),
+          garminDays: (await store.readJSON('garmin.json', [])).length,
+          garmin: await store.readJSON('garmin-status.json', null),
           backups: (await store.listBackups()).slice(-5),
         });
         return;

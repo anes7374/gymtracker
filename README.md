@@ -119,6 +119,19 @@ Ein kleiner Dienst auf einem Raspberry Pi (`server/`, ohne Abhängigkeiten, syst
 - `GET /weights?since=` – App holt neue Messungen (beim Start und beim Zurückkehren in die App)
 - `POST /backup`, `GET /backup/latest` – automatisches Backup (höchstens alle 12 h, nur bei Änderungen; 30 werden aufgehoben)
 - In der App: Mehr → Raspberry Pi (Adresse + Schlüssel; der Schlüssel liegt nur auf dem Gerät, nicht im Backup)
+- `POST /garmin`, `GET /garmin?since=` – Garmin-Tageswerte (Schlaf, Schlafscore, HRV, Ruhepuls, Body Battery, Stress, Schritte)
+
+**Garmin** (`server/garmin/`): Ein Python-Skript (inoffizielle Bibliothek `python-garminconnect`, eigene venv unter
+`/opt/gymgarmin`, Systembenutzer `gymgarmin`) holt per systemd-Timer morgens stündlich, danach alle paar Stunden die
+letzten 3 Tage und gibt sie an den Dienst weiter; die Umwandlung macht `server/lib/garmin.mjs` (mit Tests). Einmalige
+Anmeldung im Terminal (Passwort wird nicht gespeichert, nur Tokens unter `/var/lib/gymgarmin/tokens`):
+
+```
+ssh -t anes@<pi> "cd /tmp && sudo -u gymgarmin /opt/gymgarmin/venv/bin/python /opt/gymgarmin/garmin_login.py"
+```
+
+Läuft die Anmeldung ab, zeigt die App auf der Trainings-Startseite einen Hinweis. In der App erscheint die Karte
+„Erholung“ (Training → Start); Tagesbericht und Coach-Daten (`schlaf`, `letzte_7_tage`) enthalten die Werte.
 
 ## Technik – und warum so
 
@@ -156,6 +169,7 @@ tools/                  build.mjs (Deploy), serve.mjs (lokal), make-icons.mjs
 | `recipes` | `{id, name, portions, cookedGrams?, items:[{foodId, grams}], fav?}` |
 | `daynotes` | Tagesnotiz `{day, text, updatedAt}` |
 | `meals` | gespeicherte Mahlzeiten `{id, name, entries:[…]}` |
+| `garmin` | Garmin-Tageswerte vom Pi `{day, sleep?, hrv?, restingHr?, steps?, bodyBattery?, stress?, updatedAt}` |
 | `foodlog` | Ernährungstagebuch `{id, day, at, meal, name, ref:{type, id}, amount, unit, kcal, protein, carbs, fat, ingredients?}` |
 
 1RM, PRs und Volumen werden nicht gespeichert, sondern immer aus den Sätzen berechnet. Teure Auswertungen (Rekorde,
