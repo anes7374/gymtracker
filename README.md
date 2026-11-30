@@ -20,6 +20,12 @@ Die App hat **zwei Bereiche** mit eigener Tab-Leiste; umgeschaltet wird oben lin
 - **Schnell-Eintrag** (nur kcal/Makros), **gespeicherte Mahlzeiten** (z. B. „Mein Frühstück“ mit einem Tipp),
   **Häufig gegessen**, Mahlzeit oder ganzen Tag von einem anderen Tag übernehmen.
 - **Rezepte**: Zutaten roh in Gramm, Portionen, optional Gewicht gekocht (dann auch in Gramm loggbar).
+- **Rezepte beim Eintragen anpassen**: Das Rezept-Sheet zeigt alle Zutaten mit Gramm, kcal und Protein (Standard =
+  Rezeptmenge × Portionen). Mengen ändern, Zutat entfernen, „+ Zutat hinzufügen“ – die Summe rechnet live mit.
+  „Nur heute“ (Standard) oder „Rezept dauerhaft anpassen“, dazu „Auf Standard zurücksetzen“. Gespeichert wird EIN
+  Eintrag mit den Zutaten als Momentaufnahme; in der Tagesansicht aufklappbar und wieder bearbeitbar. Gilt auch
+  für Rezepte aus dem Wochenplan (Stift-Knopf = anpassen und eintragen). Ältere Einträge ohne Momentaufnahme
+  werden aus dem Rezept abgeleitet.
 - Jeder Eintrag speichert seine Nährwerte als Schnappschuss – spätere Änderungen an Rezepten verändern alte Tage nicht.
 - **Gewicht & Bulk**: Wochenschnitt vs. Vorwoche mit Empfehlung (+200 kcal / passt / −150 kcal, einstellbar);
   das neue Kalorienziel lässt sich mit einem Tipp übernehmen (einmal pro Woche).
@@ -119,7 +125,7 @@ app/                    ← das ist die App (wird 1:1 veröffentlicht)
   js/active.js          laufendes Training (übersteht App-Neustart)
   js/timer.js           Pausentimer
   js/pwa.js             Service Worker, Update-Hinweis, persist()
-  js/lib/               reine Logik (getestet): calc, stats, analysis, bulk, nutrition, daily-report, coach-data, split, templates, body, summary, strong-csv, backup, format, exercises-data
+  js/lib/               reine Logik (getestet): calc, stats, analysis, bulk, nutrition, daily-report, coach-data, recipe-entry, plan-import, food-search, split, templates, body, summary, strong-csv, backup, format, exercises-data
   js/ui/                DOM-Helfer, Icons, Sheets, Übungsauswahl, Diagramm, Ziehen & Sortieren, Teilen-Bilder, Hinweiskarten
   js/views/             Bildschirme
 tests/                  Tests (node --test)
@@ -140,7 +146,7 @@ tools/                  build.mjs (Deploy), serve.mjs (lokal), make-icons.mjs
 | `recipes` | `{id, name, portions, cookedGrams?, items:[{foodId, grams}], fav?}` |
 | `daynotes` | Tagesnotiz `{day, text, updatedAt}` |
 | `meals` | gespeicherte Mahlzeiten `{id, name, entries:[…]}` |
-| `foodlog` | Ernährungstagebuch `{id, day, at, meal, name, ref:{type, id}, amount, unit, kcal, protein, carbs, fat}` |
+| `foodlog` | Ernährungstagebuch `{id, day, at, meal, name, ref:{type, id}, amount, unit, kcal, protein, carbs, fat, ingredients?}` |
 
 1RM, PRs und Volumen werden nicht gespeichert, sondern immer aus den Sätzen berechnet. Teure Auswertungen (Rekorde,
 Kraftindex, Ermüdung) werden im Speicher zwischengespeichert, bis sich die Trainings ändern – so bleibt die App auch

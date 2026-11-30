@@ -7,7 +7,8 @@ import { icon } from '../ui/icons.js';
 import { openSheet } from '../ui/sheets.js';
 import { back } from '../router.js';
 import * as repo from '../repo.js';
-import { amountSheet, totalsFor } from '../ui/food-ui.js';
+import { amountSheet } from '../ui/food-ui.js';
+import { recipeEntrySheet, saveRecipeEntry } from '../ui/recipe-sheet.js';
 import { foodSearchPanel } from '../ui/food-search-ui.js';
 import { MEALS, makeEntry, quickEntry } from '../lib/nutrition.js';
 import { addDays, dayKey } from '../lib/stats.js';
@@ -26,10 +27,17 @@ export async function addFoodView(day, mealKey) {
 
   // Ein Lebensmittel oder Rezept mit Menge loggen
   const addEntry = async (item, type, preset = {}) => {
-    const totals = type === 'recipe' ? await totalsFor(item) : null;
-    const res = await amountSheet({ item, type, totals, amount: preset.amount, unit: preset.unit });
-    if (!res) return;
-    const entry = await repo.saveLogEntry(makeEntry({ item, type, totals, ...res, meal: meal.key, day, at: stamp() }));
+    let entry;
+    if (type === 'recipe') {
+      // Rezept: Zutaten sichtbar und einzeln anpassbar
+      const res = await recipeEntrySheet({ recipe: item, amount: preset.amount ?? 1, unit: preset.unit ?? 'portion' });
+      if (!res) return;
+      entry = await saveRecipeEntry(res, { recipe: item, meal: meal.key, day, at: stamp() });
+    } else {
+      const res = await amountSheet({ item, type, amount: preset.amount, unit: preset.unit });
+      if (!res) return;
+      entry = await repo.saveLogEntry(makeEntry({ item, type, ...res, meal: meal.key, day, at: stamp() }));
+    }
     count(1);
     toast(`${item.name} · ${fmtNum(entry.kcal, 0)} kcal ✓`, {
       action: { label: 'Rückgängig', onClick: async () => { await repo.deleteLogEntry(entry.id); count(-1); toast('Entfernt'); } },

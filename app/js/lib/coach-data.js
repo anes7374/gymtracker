@@ -73,7 +73,8 @@ export function coachPayload(input) {
       const list = dayEntries.filter((e) => e.meal === ml.key);
       if (!list.length) return null;
       return { name: ml.label, kcal: Math.round(list.reduce((s, e) => s + e.kcal, 0)), protein_g: Math.round(list.reduce((s, e) => s + e.protein, 0)),
-        lebensmittel: list.map((e) => `${e.name} ${e.unit === 'portion' ? e.amount + ' Port.' : Math.round(e.amount) + ' g'}`) };
+        lebensmittel: list.map((e) => `${e.name} ${e.unit === 'portion' ? e.amount + ' Port.' : Math.round(e.amount) + ' g'}`
+          + (Array.isArray(e.ingredients) && e.ingredients.length ? ` (${e.ingredients.map((i) => `${i.grams} g ${i.name}`).join(', ')})` : '')) };
     }).filter(Boolean),
   } : null;
 

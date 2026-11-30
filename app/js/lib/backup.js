@@ -4,7 +4,7 @@
 import { parseNumber } from './format.js';
 
 export const BACKUP_FORMAT = 'gymtracker-backup';
-export const BACKUP_VERSION = 5; // 2: Ernährung (foods, recipes, foodlog), 3: Tagesnotizen, 4: gespeicherte Mahlzeiten, 5: Wochenplan
+export const BACKUP_VERSION = 6; // 2: Ernährung (foods, recipes, foodlog), 3: Tagesnotizen, 4: gespeicherte Mahlzeiten, 5: Wochenplan, 6: Zutaten-Momentaufnahme je Eintrag
 
 /** Erzeugt das Backup-Objekt aus allen Daten. */
 export function createBackup({ exercises = [], templates = [], workouts = [], settings = {}, measurements = [], foods = [], recipes = [], foodlog = [], daynotes = [], meals = [], wochenplan = null }, now = Date.now()) {
@@ -97,6 +97,15 @@ function cleanLogEntry(e) {
     unit: e.unit === 'portion' ? 'portion' : 'g',
   };
   for (const k of MACRO_KEYS) out[k] = nonNeg(e[k]) ?? 0;
+  // Zutaten-Momentaufnahme (Rezept-Einträge, ab Backup-Version 6; ältere haben keine)
+  if (Array.isArray(e.ingredients)) {
+    out.ingredients = e.ingredients
+      .filter((i) => i && str(i.name).trim() && nonNeg(i.grams) != null)
+      .map((i) => ({
+        foodId: id(i.foodId), name: i.name.trim().slice(0, 120), grams: nonNeg(i.grams),
+        kcal100: nonNeg(i.kcal100) ?? 0, protein100: nonNeg(i.protein100) ?? 0, carbs100: nonNeg(i.carbs100) ?? 0, fat100: nonNeg(i.fat100) ?? 0,
+      }));
+  }
   return out;
 }
 

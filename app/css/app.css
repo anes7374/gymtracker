@@ -1230,3 +1230,30 @@ body[data-area="food"] .area-btn.active { color: var(--success-text); }
 .check-row { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; cursor: pointer; }
 .check { flex: none; width: 24px; height: 24px; margin: 2px 0 0; accent-color: var(--accent); }
 .plan-ingredients { color: var(--text-2); line-height: 1.35; margin-top: 3px; }
+
+/* ---------- Rezept mit anpassbaren Zutaten ---------- */
+.recipe-sheet { gap: 12px; }
+.recipe-sum { position: sticky; top: -4px; z-index: 1; }
+.ingredient-list { display: flex; flex-direction: column; gap: 0; }
+.ingredient-list > .btn { margin-top: 8px; }
+.ingredient-row.edit { padding: 8px 0; gap: 8px; border-top: 1px solid var(--border); }
+.ingredient-row.edit:first-child { border-top: 0; }
+.ingredient-row.edit .grams-input { width: 76px; font-size: 16px; }
+.recipe-foot { width: 100%; }
+.recipe-foot-row { display: flex; gap: 10px; }
+.recipe-foot-row .btn { flex: 1; min-width: 0; padding-left: 8px; padding-right: 8px; }
+.entry-wrap { border-top: 1px solid var(--border); }
+.meal-list > .entry-wrap:first-child { border-top: 0; }
+.entry-wrap .entry-row { border-top: 0; }
+.entry-line { display: flex; align-items: stretch; }
+.entry-line > .entry-row { flex: 1; min-width: 0; padding-right: 4px; }
+.entry-line + .entry-line, .meal-list > .entry-line { border-top: 1px solid var(--border); }
+.meal-list > .entry-line:first-child { border-top: 0; }
+.ing-toggle { align-self: center; flex: none; width: 44px; height: 44px; margin-right: 6px; color: var(--text-3); }
+.ing-toggle .icon { transition: transform .2s; }
+.ing-toggle.open .icon { transform: rotate(180deg); }
+.entry-ingredients { padding: 0 14px 10px 14px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; }
+.ing-line { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
+.ing-line span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.ing-line span:last-child { flex: none; font-size: 14px; }
+.entry-line > .entry-row { border-top: 0; }

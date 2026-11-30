@@ -152,3 +152,22 @@ test('Backup: Wochenplan hin und zurück, beim Zusammenführen gewinnt der neuer
   assert.equal(planBackupImport(empty, p, 'replace').wochenplan.importedAt, 10);
   assert.equal(parseBackup(serializeBackup(createBackup({}))).wochenplan, null);
 });
+
+test('Backup: Zutaten-Momentaufnahme bleibt erhalten, alte Einträge ohne bleiben gültig', () => {
+  const ing = [
+    { foodId: 'hack', name: 'Rinderhack', grams: 200, kcal100: 224, protein100: 20.8, carbs100: 0, fat100: 15.6 },
+    { foodId: null, name: 'Gelöschtes Gewürz', grams: 2.5, kcal100: 300, protein100: 10, carbs100: 50, fat100: 5 },
+    { name: '', grams: 5 },
+  ];
+  const foodlog = [
+    { id: 'n1', day: '2026-12-01', at: 1, meal: 'dinner', name: 'Gefüllte Paprika', ref: { type: 'recipe', id: 'r1' }, amount: 1, unit: 'portion', kcal: 456, protein: 41.9, carbs: 0.6, fat: 31.3, ingredients: ing },
+    { id: 'o1', day: '2026-11-01', at: 1, meal: 'lunch', name: 'Alt', ref: { type: 'recipe', id: 'r1' }, amount: 1, unit: 'portion', kcal: 500, protein: 40, carbs: 30, fat: 20 },
+  ];
+  const p = parseBackup(serializeBackup(createBackup({ foodlog })));
+  assert.equal(p.foodlog[0].ingredients.length, 2);
+  assert.deepEqual(p.foodlog[0].ingredients[1], { foodId: null, name: 'Gelöschtes Gewürz', grams: 2.5, kcal100: 300, protein100: 10, carbs100: 50, fat100: 5 });
+  assert.equal('ingredients' in p.foodlog[1], false);
+  // ein Backup der Version 5 (ohne Zutaten) lässt sich weiter einlesen
+  const v5 = { ...createBackup({ foodlog: [foodlog[1]] }), version: 5 };
+  assert.equal(parseBackup(JSON.stringify(v5)).foodlog.length, 1);
+});

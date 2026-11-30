@@ -5,7 +5,8 @@ import { h, toast } from './dom.js';
 import { icon } from './icons.js';
 import { openSheet, confirmDialog } from './sheets.js';
 import * as repo from '../repo.js';
-import { totalsFor, amountText } from './food-ui.js';
+import { amountText } from './food-ui.js';
+import { recipeEntrySheet, saveRecipeEntry, quickRecipeEntry } from './recipe-sheet.js';
 import { zusammenfassung, planFuerTag, WEEKDAYS, WEEKDAY_LABEL } from '../lib/plan-import.js';
 import { makeEntry } from '../lib/nutrition.js';
 import { dayKey } from '../lib/stats.js';
@@ -124,8 +125,17 @@ export async function planCard(day, ts, onChange) {
   const at = () => (isToday ? Date.now() : ts);
 
   const logOne = async (e, i = 0) => {
-    const totals = e.type === 'recipe' ? await totalsFor(e.item) : null;
-    return repo.saveLogEntry(makeEntry({ item: e.item, type: e.type, totals, amount: e.amount, unit: e.unit, meal: e.meal, day, at: at() + i }));
+    // Rezepte mit Zutaten-Momentaufnahme – so lassen sie sich später aufklappen und anpassen
+    if (e.type === 'recipe') return quickRecipeEntry({ recipe: e.item, amount: e.amount, unit: e.unit, meal: e.meal, day, at: at() + i });
+    return repo.saveLogEntry(makeEntry({ item: e.item, type: e.type, amount: e.amount, unit: e.unit, meal: e.meal, day, at: at() + i }));
+  };
+  // Rezept vor dem Eintragen anpassen (andere Mengen, Zutat weg oder dazu)
+  const adjust = async (e) => {
+    const res = await recipeEntrySheet({ recipe: e.item, amount: e.amount, unit: e.unit, confirmLabel: 'Eintragen' });
+    if (!res) return;
+    const entry = await saveRecipeEntry(res, { recipe: e.item, meal: e.meal, day, at: at() });
+    onChange();
+    toast(`${e.name} eingetragen ✓`, { action: { label: 'Rückgängig', onClick: async () => { await repo.deleteLogEntry(entry.id); onChange(); } } });
   };
   const open = list.filter((e) => !e.logged && !e.missing);
   const total = list.reduce((s, e) => s + (e.macros?.kcal || 0), 0);
@@ -134,7 +144,7 @@ export async function planCard(day, ts, onChange) {
     h('div', { class: 'meal-head' },
       h('h2', null, `Plan für ${['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][new Date(ts).getDay()]}`),
       h('span', { class: 'muted small' }, `${fmtNum(total, 0)} kcal`)),
-    h('div', { class: 'meal-list' }, list.map((e) => h('button', {
+    h('div', { class: 'meal-list' }, list.map((e) => planLine(e, h('button', {
       class: 'entry-row plan-row' + (e.logged ? ' logged' : '') + (e.missing ? ' missing' : ''),
       'aria-label': `${e.name}${e.logged ? ', eingetragen' : ', eintragen'}`,
       onclick: async () => {
@@ -151,7 +161,7 @@ export async function planCard(day, ts, onChange) {
       h('small', { class: 'muted' }, `${MEAL_LABEL[e.meal]} · ${amountText(e.amount, e.unit)}${e.missing ? ' · fehlt' : ''}`),
       e.zutaten?.length ? h('small', { class: 'plan-ingredients' }, e.zutaten.map((z) => `${fmtNum(z.gramm, 0)} g ${z.name}`).join(' · ')) : null),
     h('span', { class: 'entry-kcal' }, e.macros ? `${fmtNum(e.macros.kcal, 0)} kcal` : '–',
-      h('small', { class: 'muted' }, e.macros ? `P ${fmtNum(e.macros.protein, 0)} g` : ''))))),
+      h('small', { class: 'muted' }, e.macros ? `P ${fmtNum(e.macros.protein, 0)} g` : '')))))),
     open.length ? h('button', {
       class: 'btn secondary block',
       onclick: async () => {
@@ -161,4 +171,11 @@ export async function planCard(day, ts, onChange) {
         toast(`${count(created.length, 'Eintrag', 'Einträge')} übernommen ✓`, { action: { label: 'Rückgängig', onClick: async () => { for (const c of created) await repo.deleteLogEntry(c.id); onChange(); } } });
       },
     }, icon('check', { size: 20 }), open.length === list.length ? 'Alles übernehmen' : `Rest übernehmen (${open.length})`) : null);
+
+  // Rezept-Zeilen (noch nicht eingetragen) bekommen „Anpassen“ daneben
+  function planLine(e, row) {
+    if (e.type !== 'recipe' || e.logged || e.missing) return row;
+    return h('div', { class: 'entry-line' }, row,
+      h('button', { class: 'icon-btn ing-toggle', 'aria-label': `${e.name} anpassen und eintragen`, onclick: () => adjust(e) }, icon('edit', { size: 20 })));
+  }
 }
