@@ -46,15 +46,39 @@ test('storePayload: je Tag das neueste, alte Tage fallen weg', () => {
   assert.equal(m['2026-11-24'].payload.neu, true);
 });
 
-test('freshenPayload: Schritte vom Pi, Original bleibt unverändert', () => {
+test('freshenPayload: Garmin- und Gewichtswerte vom Pi, Original bleibt unverändert', () => {
   const p = P();
-  const f = freshenPayload(p, [{ day: '2026-12-01', steps: 7600, activeKcal: 400, stress: 30 }]);
+  p.bulk = { gewicht_heute_kg: null };
+  p.letzte_7_tage = [{ datum: '2026-11-30', gewicht_kg: 90.9, schritte: 9000 }, { datum: '2026-12-01', gewicht_kg: null, schritte: 4000 }];
+  const garmin = [
+    { day: '2026-12-01', steps: 7600, stepGoal: 7400, activeKcal: 400, stress: 30, restingHr: 48,
+      sleep: { minutes: 315, score: 71, quality: 'FAIR', start: '00:51', end: '06:13', deep: 63, rem: 28, awake: 7 },
+      hrv: { lastNight: 81, status: 'BALANCED' }, bodyBattery: { wake: 94, high: 98 } },
+    { day: '2026-11-30', sleep: { minutes: 576, score: 93 }, restingHr: 45, steps: 7738 },
+  ];
+  // Gewichte vom Kurzbefehl (lokale Zeit): am 1.12. zwei Messungen – die frühere zählt
+  const weights = [
+    { date: new Date(2026, 11, 1, 7, 5).getTime(), bodyweight: 90.53 },
+    { date: new Date(2026, 11, 1, 19, 0).getTime(), bodyweight: 91.4 },
+    { date: new Date(2026, 10, 30, 7, 0).getTime(), bodyweight: 88 },
+  ];
+  const f = freshenPayload(p, garmin, weights);
   assert.equal(f.schlaf.schritte, 7600);
-  assert.equal(f.schlaf.aktive_kcal, 400);
-  assert.equal(f.letzte_7_tage[0].schritte, 7600);
-  assert.equal(p.schlaf.schritte, 4000);
-  assert.equal(freshenPayload(p, [{ day: '2026-11-30', steps: 1 }]), p);
-  assert.equal(freshenPayload({ ...P(), schlaf: null }, [{ day: '2026-12-01', steps: 5 }]).letzte_7_tage[0].schritte, 5);
+  assert.equal(f.schlaf.score, 71);
+  assert.equal(f.schlaf.dauer_h, 5.3);
+  assert.equal(f.schlaf.qualitaet, 'mittel');
+  assert.equal(f.schlaf.hrv_status, 'ausgeglichen');
+  assert.equal(f.schlaf.ruhepuls, 48);
+  assert.equal(f.schlaf.body_battery_morgens, 94);
+  assert.deepEqual(f.letzte_7_tage.map((d) => [d.datum, d.schritte, d.schlaf_score ?? null, d.gewicht_kg]),
+    [['2026-11-30', 7738, 93, 90.9], ['2026-12-01', 7600, 71, 90.5]]); // vorhandenes Gewicht der App bleibt
+  assert.equal(f.bulk.gewicht_heute_kg, 90.5);
+  assert.equal(p.schlaf.schritte, 4000);           // Original unverändert
+  assert.equal(p.bulk.gewicht_heute_kg, null);
+  // App hatte noch gar keinen Schlaf -> wird aus den Pi-Daten gebaut
+  assert.equal(freshenPayload({ ...P(), schlaf: null }, garmin).schlaf.score, 71);
+  // Nichts auf dem Pi -> Daten der App bleiben
+  assert.deepEqual(freshenPayload(P(), [], []), P());
 });
 
 test('buildUserMessage: Daten + höchstens 3 frühere Antworten, keine vom selben Tag', () => {

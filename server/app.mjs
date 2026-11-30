@@ -122,7 +122,7 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
     if (coachRunning) return { status: 409, body: { error: 'Coach antwortet gerade schon' } };
     coachRunning = true;
     try {
-      const payload = freshenPayload(entry.payload, await store.readJSON('garmin.json', []));
+      const payload = freshenPayload(entry.payload, await store.readJSON('garmin.json', []), await store.readJSON('weights.json', []));
       const notes = await store.readJSON('coach-notes.json', []);
       const r = await askCoach({ client: await coach.getClient(), system: coach.system, payload, previous: replies, notes, model: coach.model || COACH_DEFAULTS.model, effort: coach.effort || COACH_DEFAULTS.effort });
       const memo = applyNotes(notes, r, { day, now: now() });

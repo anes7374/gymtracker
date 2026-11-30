@@ -5,7 +5,7 @@
 import * as repo from './repo.js';
 import { coachPayload } from './lib/coach-data.js';
 import { dayKey } from './lib/stats.js';
-import { piCall, piConfig } from './pi.js';
+import { piCall, piConfig, syncWeights, syncGarmin } from './pi.js';
 
 /** Datenpaket für einen Tag – dasselbe, das „Daten“ im Tagesbericht kopiert. */
 export async function buildCoachPayload(day) {
@@ -42,8 +42,16 @@ export async function pushCoachPayload({ keepalive = false, day = dayKey(Date.no
   return true;
 }
 
-/** Coach sofort fragen (Knopf in der App). Rückgabe: Antwort { day, text, at, … } */
-export async function askCoachNow(day = dayKey(Date.now())) {
+/**
+ * Coach sofort fragen (Knopf in der App). Holt vorher alles frisch: Gewichte
+ * vom Pi und Garmin (der Pi fragt dafür direkt bei Garmin nach).
+ * onStep(text): Zwischenstand für die Anzeige. Rückgabe: Antwort { day, text, at, … }
+ */
+export async function askCoachNow(day = dayKey(Date.now()), { onStep = () => {} } = {}) {
+  onStep('Hole aktuelle Daten (Gewicht, Garmin) …');
+  try { await syncWeights(); } catch { /* weiter mit dem, was da ist */ }
+  try { await syncGarmin({ refresh: true, wait: true, minAge: 60000 }); } catch { /* dito */ }
+  onStep('Coach denkt nach … das kann bis zu einer Minute dauern.');
   const payload = await buildCoachPayload(day);
   await piCall('/coach/payload', { method: 'POST', body: JSON.stringify({ payload }) });
   lastPushed = '';

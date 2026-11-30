@@ -52,21 +52,65 @@ export function storePayload(map, payload, now = Date.now()) {
   return next;
 }
 
+const HRV_DE = { BALANCED: 'ausgeglichen', UNBALANCED: 'unausgeglichen', LOW: 'niedrig', POOR: 'schlecht' };
+const QUALITY_DE = { EXCELLENT: 'ausgezeichnet', GOOD: 'gut', FAIR: 'mittel', POOR: 'schlecht' };
+const r1 = (v) => Math.round(v * 10) / 10;
+
+/** Frühestes Gewicht eines (lokalen) Tages aus den Messungen vom Kurzbefehl. */
+function morningWeight(weights, day) {
+  const list = (weights || []).filter((w) => w.bodyweight > 0 && localDay(w.date) === day).sort((x, y) => x.date - y.date);
+  return list.length ? r1(list[0].bodyweight) : null;
+}
+
 /**
- * Schritte & Co. sind auf dem Pi oft frischer als in der App (Garmin wird
- * stündlich geholt). Ersetzt nur Tageswerte, die sich im Lauf des Tages ändern.
+ * Die Daten der App mit den Werten des Pi auffrischen – der Pi ist bei Garmin
+ * (holt vor jedem Bericht neu) und beim Gewicht (Kurzbefehl) oft weiter als
+ * der letzte Stand, den die App geschickt hat. Garmin-Werte des Pi ersetzen die
+ * der App (sie stammen ohnehin von dort); Gewichte werden nur ergänzt, wo die
+ * App noch keines hatte. Das Original bleibt unverändert.
  */
-export function freshenPayload(payload, garminDays = []) {
-  const g = garminDays.find((d) => d.day === payload.datum);
-  if (!g) return payload;
+export function freshenPayload(payload, garminDays = [], weights = []) {
   const p = structuredClone(payload);
-  if (p.schlaf) {
-    if (g.steps != null) p.schlaf.schritte = g.steps;
-    if (g.activeKcal != null) p.schlaf.aktive_kcal = g.activeKcal;
-    if (g.stress != null) p.schlaf.stress_schnitt = g.stress;
+  const byDay = new Map((garminDays || []).map((d) => [d.day, d]));
+  const set = (obj, key, value) => { if (value != null) obj[key] = value; };
+
+  const g = byDay.get(p.datum);
+  if (g) {
+    if (!p.schlaf) p.schlaf = { hinweis: 'Schlaf = Nacht vor diesem Tag. Schritte/Stress = bisheriger Tagesstand.' };
+    const s = p.schlaf;
+    if (g.sleep) {
+      set(s, 'dauer_h', g.sleep.minutes ? r1(g.sleep.minutes / 60) : null);
+      set(s, 'score', g.sleep.score);
+      set(s, 'qualitaet', QUALITY_DE[g.sleep.quality] || null);
+      set(s, 'eingeschlafen', g.sleep.start);
+      set(s, 'aufgewacht', g.sleep.end);
+      set(s, 'tiefschlaf_min', g.sleep.deep);
+      set(s, 'rem_min', g.sleep.rem);
+      set(s, 'wach_min', g.sleep.awake);
+    }
+    set(s, 'hrv_nacht_ms', g.hrv?.lastNight ?? g.sleep?.hrv ?? null);
+    set(s, 'hrv_status', HRV_DE[g.hrv?.status] || null);
+    set(s, 'ruhepuls', g.restingHr);
+    set(s, 'body_battery_morgens', g.bodyBattery?.wake);
+    set(s, 'body_battery_hoechst', g.bodyBattery?.high);
+    set(s, 'stress_schnitt', g.stress);
+    set(s, 'schritte', g.steps);
+    set(s, 'schrittziel', g.stepGoal);
+    set(s, 'aktive_kcal', g.activeKcal);
   }
-  const last = Array.isArray(p.letzte_7_tage) ? p.letzte_7_tage.find((x) => x.datum === p.datum) : null;
-  if (last && g.steps != null) last.schritte = g.steps;
+
+  for (const day of Array.isArray(p.letzte_7_tage) ? p.letzte_7_tage : []) {
+    const d = byDay.get(day.datum);
+    if (d) {
+      set(day, 'schlaf_h', d.sleep?.minutes ? r1(d.sleep.minutes / 60) : null);
+      set(day, 'schlaf_score', d.sleep?.score);
+      set(day, 'ruhepuls', d.restingHr);
+      set(day, 'hrv_ms', d.hrv?.lastNight);
+      set(day, 'schritte', d.steps);
+    }
+    if (day.gewicht_kg == null) set(day, 'gewicht_kg', morningWeight(weights, day.datum));
+  }
+  if (p.bulk && p.bulk.gewicht_heute_kg == null) set(p.bulk, 'gewicht_heute_kg', morningWeight(weights, p.datum));
   return p;
 }
 

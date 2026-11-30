@@ -15,9 +15,9 @@ const dayTs = (day) => { const [y, m, d] = day.split('-').map(Number); return ne
 
 /** Coach sofort fragen – zeigt „denkt nach“ und dann die Antwort. */
 export function askCoachFlow(day) {
-  const text = h('div', { class: 'coach-text muted' }, 'Coach denkt nach … das kann bis zu einer Minute dauern.');
+  const text = h('div', { class: 'coach-text muted' }, 'Hole aktuelle Daten …');
   const sheet = openSheet({ title: 'Coach', full: true, body: h('div', { class: 'coach-sheet' }, text) });
-  askCoachNow(day)
+  askCoachNow(day, { onStep: (msg) => { if (text.classList.contains('muted')) text.textContent = msg; } })
     .then((reply) => {
       text.className = 'coach-text';
       text.textContent = reply.text;
