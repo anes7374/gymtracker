@@ -56,7 +56,10 @@ export async function syncWeights() {
   if (!cfg) return 0;
   const since = await repo.getMeta('piWeightsSince', 0);
   const data = await call(cfg, `/weights?since=${since}`);
-  const { put } = weightsToMeasurements(data.entries || [], await repo.measurements());
+  // Auf dem Pi gelöschte Messungen (z. B. jemand anderes auf der Waage) auch hier entfernen
+  const removed = Array.isArray(data.deleted) && data.deleted.length ? await repo.deleteMeasurements(data.deleted.filter((id) => typeof id === 'string')) : 0;
+  const gone = new Set(data.deleted || []);
+  const { put } = weightsToMeasurements((data.entries || []).filter((e) => !gone.has(e.id)), await repo.measurements());
   if (put.length) await repo.saveMeasurements(put);
   await repo.setMeta('piWeightsSince', data.now);
   await repo.setMeta('piLastSync', Date.now());

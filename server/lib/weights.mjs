@@ -78,18 +78,38 @@ export function parseWeightInput(body, { now = Date.now() } = {}) {
  * Neue Messungen mit den gespeicherten zusammenführen (gleiche Minute = derselbe
  * Wert, der neue gewinnt). Rückgabe: { all (nach Datum sortiert), added, changed }
  */
-export function mergeWeights(existing, incoming, { now = Date.now() } = {}) {
+export function mergeWeights(existing, incoming, { now = Date.now(), deleted = [] } = {}) {
   const map = new Map(existing.map((e) => [e.id, e]));
-  let added = 0, changed = 0;
+  const gone = new Set(deleted.map((d) => d.id));
+  let added = 0, changed = 0, ignored = 0;
   for (const e of incoming) {
+    if (gone.has(e.id)) { ignored++; continue; } // bewusst gelöscht – nicht wieder aufnehmen
     const cur = map.get(e.id);
     if (!cur) { map.set(e.id, { ...e, receivedAt: now }); added++; }
     else if (cur.bodyweight !== e.bodyweight || cur.bodyfat !== e.bodyfat) { map.set(e.id, { ...cur, ...e, receivedAt: now }); changed++; }
   }
-  return { all: [...map.values()].sort((a, b) => a.date - b.date), added, changed };
+  return { all: [...map.values()].sort((a, b) => a.date - b.date), added, changed, ignored };
 }
 
 /** Messungen, die seit `since` (Empfangszeit) neu oder geändert sind – für die App. */
 export function weightsSince(all, since = 0) {
   return all.filter((e) => (e.receivedAt ?? 0) > since).map(({ receivedAt, ...e }) => e);
+}
+
+/**
+ * Messungen löschen (z. B. fremde Person auf der Waage). Gelöschte IDs werden
+ * gemerkt, damit die App sie auch entfernt und ein erneuter Import sie nicht
+ * zurückbringt. Rückgabe: { all, deleted (Merkliste), removed }
+ */
+export function deleteWeights(all, ids, deleted = [], { now = Date.now() } = {}) {
+  const want = new Set(ids.filter((x) => typeof x === 'string' && x));
+  const keep = all.filter((e) => !want.has(e.id));
+  const known = new Set(deleted.map((d) => d.id));
+  const next = [...deleted, ...[...want].filter((id) => !known.has(id)).map((id) => ({ id, deletedAt: now }))];
+  return { all: keep, deleted: next, removed: all.length - keep.length };
+}
+
+/** Gelöschte IDs seit `since` – für die App. */
+export function deletedSince(deleted, since = 0) {
+  return deleted.filter((d) => d.deletedAt > since).map((d) => d.id);
 }

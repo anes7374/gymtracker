@@ -69,7 +69,7 @@ test('HTTP: Schlüssel, Gewicht senden/abholen, Backup, CORS', async (t) => {
 
   // Kurzbefehl schickt Text
   let r = await fetch(base + '/weight', { method: 'POST', headers: { ...auth, 'Content-Type': 'text/plain' }, body: '2026-11-30T07:12:00Z;82,4\n29.11.2026, 07:05;82,1' });
-  assert.deepEqual(await r.json(), { ok: true, received: 2, added: 2, changed: 0, skipped: 0 });
+  assert.deepEqual(await r.json(), { ok: true, received: 2, added: 2, changed: 0, skipped: 0, ignored: 0 });
   clock += 1000;
   r = await fetch(base + '/weight', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ entries: [{ date: '2026-12-01T07:00:00Z', kg: 82.6 }] }) });
   assert.equal((await r.json()).added, 1);
@@ -94,6 +94,25 @@ test('HTTP: Schlüssel, Gewicht senden/abholen, Backup, CORS', async (t) => {
   const bad = await fetch(base + '/weights', { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } });
   assert.equal(bad.status, 403);
   assert.equal(bad.headers.get('access-control-allow-origin'), null);
+
+  // Löschen: verschwindet, App bekommt die ID gemeldet, erneutes Senden bringt sie nicht zurück
+  const before = clock;
+  clock += 1000;
+  const id = all.entries[0].id;
+  assert.equal((await fetch(base + '/weights/delete', { method: 'POST', headers: auth, body: '{}' })).status, 400);
+  r = await fetch(base + '/weights/delete', { method: 'POST', headers: auth, body: JSON.stringify({ ids: [id, 'gibts-nicht'] }) });
+  assert.equal((await r.json()).removed, 1);
+  const afterDel = await (await fetch(`${base}/weights?since=${before}`, { headers: auth })).json();
+  assert.deepEqual(afterDel.entries, []);
+  assert.ok(afterDel.deleted.includes(id));
+  assert.deepEqual((await (await fetch(`${base}/weights?since=${afterDel.now}`, { headers: auth })).json()).deleted, []);
+  clock += 1000;
+  r = await fetch(base + '/weight', { method: 'POST', headers: { ...auth, 'Content-Type': 'text/plain' }, body: '29.11.2026, 07:05;82,1' });
+  assert.equal((await r.json()).ignored, 1);
+  // gleiche Minute wie vorher, aber nicht mehr dabei
+  assert.equal((await (await fetch(base + '/weights?since=0', { headers: auth })).json()).entries.length, 2);
+  // wieder 3 für die Prüfung unten
+  await fetch(base + '/weight', { method: 'POST', headers: { ...auth, 'Content-Type': 'text/plain' }, body: '2026-12-02T07:00:00Z;82,7' });
 
   const status = await (await fetch(base + '/status', { headers: auth })).json();
   assert.equal(status.weights, 3);

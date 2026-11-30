@@ -7,10 +7,10 @@
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { createStore } from './lib/store.mjs';
-import { parseWeightInput, mergeWeights, weightsSince } from './lib/weights.mjs';
+import { parseWeightInput, mergeWeights, weightsSince, deleteWeights, deletedSince } from './lib/weights.mjs';
 import { normalizeGarminDay, mergeGarmin, garminSince, normalizeFetchStatus } from './lib/garmin.mjs';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 const MAX_BODY = 25 * 1024 * 1024; // Backups können ein paar MB groß werden
 
 function tokenOk(header, token) {
@@ -71,10 +71,11 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
         }
         const { entries, skipped } = parseWeightInput(body, { now: now() });
         const current = await store.readJSON('weights.json', []);
-        const { all, added, changed } = mergeWeights(current, entries, { now: now() });
+        const deleted = await store.readJSON('weights-deleted.json', []);
+        const { all, added, changed, ignored } = mergeWeights(current, entries, { now: now(), deleted });
         if (added || changed) await store.writeJSON('weights.json', all);
-        await store.writeJSON('weight-last-post.json', { at: now(), received: entries.length, added, changed, skipped });
-        reply(200, { ok: true, received: entries.length, added, changed, skipped });
+        await store.writeJSON('weight-last-post.json', { at: now(), received: entries.length, added, changed, skipped, ignored });
+        reply(200, { ok: true, received: entries.length, added, changed, skipped, ignored });
         return;
       }
 
@@ -82,7 +83,20 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
       if (req.method === 'GET' && url.pathname === '/weights') {
         const since = Number(url.searchParams.get('since')) || 0;
         const all = await store.readJSON('weights.json', []);
-        reply(200, { now: now(), entries: weightsSince(all, since) });
+        const deleted = await store.readJSON('weights-deleted.json', []);
+        reply(200, { now: now(), entries: weightsSince(all, since), deleted: deletedSince(deleted, since) });
+        return;
+      }
+
+      // Messungen löschen (z. B. fremde Person auf der Waage)
+      if (req.method === 'POST' && url.pathname === '/weights/delete') {
+        let body;
+        try { body = JSON.parse(await readBody(req, 256 * 1024)); } catch { reply(400, { error: 'Ungültiges JSON' }); return; }
+        if (!Array.isArray(body?.ids) || !body.ids.length) { reply(400, { error: 'ids fehlen' }); return; }
+        const r = deleteWeights(await store.readJSON('weights.json', []), body.ids, await store.readJSON('weights-deleted.json', []), { now: now() });
+        await store.writeJSON('weights.json', r.all);
+        await store.writeJSON('weights-deleted.json', r.deleted);
+        reply(200, { ok: true, removed: r.removed });
         return;
       }
 

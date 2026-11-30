@@ -307,6 +307,18 @@ export async function deleteMeasurement(id) {
   await syncBodyweight();
 }
 
+/** Mehrere Messungen löschen (z. B. vom Pi als gelöscht gemeldet). Rückgabe: Anzahl. */
+export async function deleteMeasurements(ids) {
+  const have = new Set((await measurements()).map((m) => m.id));
+  const list = ids.filter((id) => have.has(id));
+  if (!list.length) return 0;
+  await db.tx('measurements', 'readwrite', (s) => { for (const id of list) s.measurements.delete(id); });
+  msCache = null;
+  await measurements();
+  await syncBodyweight();
+  return list.length;
+}
+
 /**
  * Nach Änderungen am Körpergewicht: aktuelles Gewicht setzen und bei allen
  * unterstützten Sätzen das Körpergewicht zum Trainingszeitpunkt aktualisieren.
