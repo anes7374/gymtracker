@@ -19,6 +19,7 @@ const ASSETS = [
   './js/main.js',
   './js/pi.js',
   './js/coach.js',
+  './js/push.js',
   './js/ui/coach-card.js',
   './js/router.js',
   './js/db.js',
@@ -137,3 +138,33 @@ async function fromCache(req) {
   if (req.mode === 'navigate') return cache.match('./index.html', { ignoreSearch: true });
   return cache.match(req, { ignoreSearch: true });
 }
+
+// --- Push vom Raspberry Pi (z. B. „Dein Coach-Bericht ist da“) -------------------
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data?.text() || '' }; }
+  event.waitUntil(self.registration.showNotification(data.title || 'GymTracker', {
+    body: data.body || '',
+    tag: data.tag || 'gymtracker',
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    data: { url: data.url || './#/food' },
+  }));
+});
+
+// Antippen: offene App nach vorne holen (und hinnavigieren) oder neu öffnen
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || './', self.registration.scope).href;
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const w of wins) {
+      if (w.url.startsWith(self.registration.scope)) {
+        await w.focus();
+        if ('navigate' in w) await w.navigate(target).catch(() => {});
+        return;
+      }
+    }
+    await self.clients.openWindow(target);
+  })());
+});

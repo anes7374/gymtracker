@@ -10,8 +10,9 @@ import { createStore } from './lib/store.mjs';
 import { parseWeightInput, mergeWeights, weightsSince, deleteWeights, deletedSince } from './lib/weights.mjs';
 import { normalizeGarminDay, mergeGarmin, garminSince, normalizeFetchStatus } from './lib/garmin.mjs';
 import { COACH_DEFAULTS, localDay, payloadProblem, storePayload, freshenPayload, askCoach, storeReply, sendTelegram } from './lib/coach.mjs';
+import { generateVapidKeys, cleanSubscription, sendPush } from './lib/webpush.mjs';
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 const MAX_BODY = 25 * 1024 * 1024; // Backups können ein paar MB groß werden
 
 function tokenOk(header, token) {
@@ -38,11 +39,12 @@ function readBody(req, limit = MAX_BODY) {
 
 /**
  * Erzeugt den HTTP-Server (noch nicht gestartet).
- * options: { dataDir, token, allowedOrigins: [..], now: () => ms, coach }
+ * options: { dataDir, token, allowedOrigins: [..], now: () => ms, coach, fetchFn, pushSubject }
  * coach (optional): { getClient: async () => Anthropic-Client, system: Prompt-Text,
- *   model?, effort?, telegram?: { token, chatId }, fetchFn? }
+ *   model?, effort?, telegram?: { token, chatId } }
+ * fetchFn: für Push/Telegram (im Test eine Attrappe) · pushSubject: Kontakt-URL für VAPID
  */
-export async function createApp({ dataDir, token, allowedOrigins = [], now = () => Date.now(), coach = null }) {
+export async function createApp({ dataDir, token, allowedOrigins = [], now = () => Date.now(), coach = null, fetchFn = fetch, pushSubject = 'https://anes7374.github.io/gymtracker/' }) {
   if (!token || token.length < 24) throw new Error('TOKEN fehlt oder ist zu kurz (mind. 24 Zeichen)');
   const store = createStore(dataDir);
   await store.init();
@@ -57,10 +59,51 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
   const telegramReady = !!(coach?.telegram?.token && coach?.telegram?.chatId);
   let coachRunning = false;
   const fmtClock = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-  const tg = (text) => sendTelegram({ fetchFn: coach.fetchFn || fetch, token: coach.telegram.token, chatId: coach.telegram.chatId, text });
+
+  // --- Web-Push: Schlüssel einmal erzeugen und aufheben
+  let vapid = await store.readJSON('vapid.json', null);
+  if (!vapid?.publicKey || !vapid?.privateKey) {
+    vapid = generateVapidKeys();
+    await store.writeJSON('vapid.json', vapid);
+  }
+
+  /** Push an alle angemeldeten Geräte. Abgelaufene Abos werden entfernt. Rückgabe: Anzahl zugestellt. */
+  async function pushAll(message) {
+    const subs = await store.readJSON('push-subs.json', []);
+    if (!subs.length) return 0;
+    let delivered = 0;
+    const keep = [];
+    for (const sub of subs) {
+      try {
+        const r = await sendPush(sub, message, { vapid, subject: pushSubject, fetchFn, now: now() });
+        if (r.ok) delivered++;
+        if (!r.gone) keep.push(sub);
+        if (!r.ok && !r.gone) console.error('Push:', r.status);
+      } catch (err) { keep.push(sub); console.error('Push:', err.message); }
+    }
+    if (keep.length !== subs.length) await store.writeJSON('push-subs.json', keep);
+    return delivered;
+  }
+
+  /** Benachrichtigen: Push (kurz) und – falls eingerichtet – Telegram (ganzer Text). */
+  async function notify({ title, body, telegramText = null, tag = 'coach', url = './#/food' }) {
+    const out = { push: 0, telegram: null };
+    try { out.push = await pushAll({ title, body, tag, url }); } catch (err) { console.error('Push:', err.message); }
+    if (telegramReady && telegramText) {
+      try { await sendTelegram({ fetchFn, token: coach.telegram.token, chatId: coach.telegram.chatId, text: telegramText }); out.telegram = true; }
+      catch (err) { out.telegram = false; console.error('Telegram:', err.message); }
+    }
+    return out;
+  }
+
+  /** Erste Sätze der Antwort für die Mitteilung (Sperrbildschirm). */
+  const teaser = (text, max = 160) => {
+    const flat = text.replace(/\s+/g, ' ').trim();
+    return flat.length > max ? flat.slice(0, max - 1).replace(/\s+\S*$/, '') + ' …' : flat;
+  };
 
   /** Coach fragen. Rückgabe: { status, body } */
-  async function runCoach({ day, force = false, auto = false, telegram = true }) {
+  async function runCoach({ day, force = false, auto = false, notifyUser = true }) {
     if (!coachReady) return { status: 503, body: { error: 'Coach nicht eingerichtet (API-Schlüssel oder Prompt fehlt)' } };
     const replies = await store.readJSON('coach-replies.json', []);
     const existing = replies.find((r) => r.day === day);
@@ -69,11 +112,10 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
     const entry = payloads[day];
     const state = await store.readJSON('coach-state.json', {});
     if (!entry) {
-      if (auto && telegramReady && state.remindedDay !== day) {
-        try {
-          await tg('Heute sind noch keine Daten von der App da. Öffne kurz GymTracker – dann kommt dein Bericht beim nächsten Durchlauf (23:30) oder sofort über „Coach fragen“ in der App.');
-          await store.writeJSON('coach-state.json', { ...state, remindedDay: day });
-        } catch (err) { console.error('Telegram:', err.message); }
+      if (auto && state.remindedDay !== day) {
+        const text = 'Heute sind noch keine Daten von der App da. Öffne kurz GymTracker – dann kommt dein Bericht um 23:30 oder sofort über „Coach fragen“.';
+        await notify({ title: 'Coach wartet auf deine Daten', body: text, telegramText: text, tag: 'coach-reminder' });
+        await store.writeJSON('coach-state.json', { ...state, remindedDay: day });
       }
       return { status: 200, body: { ok: false, reason: 'no-data', message: 'Die App hat für diesen Tag noch keine Daten geschickt.' } };
     }
@@ -84,23 +126,27 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
       const r = await askCoach({ client: await coach.getClient(), system: coach.system, payload, previous: replies, model: coach.model || COACH_DEFAULTS.model, effort: coach.effort || COACH_DEFAULTS.effort });
       const reply = { day, at: now(), payloadAt: entry.at, modus: payload.modus, text: r.text, model: r.model,
         tokens: r.usage ? { input: r.usage.input_tokens, output: r.usage.output_tokens } : null };
-      if (telegramReady && telegram) {
-        const head = payload.modus === 'WOCHE' ? `📊 Wochenrückblick ${payload.wochentag || ''} ${day}` : `🏋️ Tagesbericht ${payload.wochentag || ''} ${day}`;
-        try { await tg(`${head}
-
-${r.text}
-
-— Datenstand der App: ${fmtClock(entry.at)}`); reply.telegram = true; }
-        catch (err) { reply.telegram = false; console.error('Telegram:', err.message); }
-      }
       await store.writeJSON('coach-replies.json', storeReply(replies, reply));
+      if (notifyUser) {
+        const week = payload.modus === 'WOCHE';
+        const head = `${week ? '📊 Wochenrückblick' : '🏋️ Tagesbericht'} ${payload.wochentag || ''} ${day}`;
+        const sent = await notify({
+          title: week ? 'Dein Wochenrückblick ist da' : 'Dein Coach-Bericht ist da',
+          body: teaser(r.text),
+          telegramText: `${head}\n\n${r.text}\n\n— Datenstand der App: ${fmtClock(entry.at)}`,
+          tag: 'coach-' + day,
+        });
+        reply.push = sent.push;
+        if (sent.telegram != null) reply.telegram = sent.telegram;
+        await store.writeJSON('coach-replies.json', storeReply(replies, reply));
+      }
       await store.writeJSON('coach-state.json', { ...state, lastRun: { at: now(), day, ok: true } });
       return { status: 200, body: { ok: true, reply } };
     } catch (err) {
       const message = err.code === 'refusal' ? err.message : `Claude-Anfrage fehlgeschlagen: ${String(err.message || err).slice(0, 200)}`;
       console.error('Coach:', err);
       await store.writeJSON('coach-state.json', { ...state, lastRun: { at: now(), day, ok: false, error: message } });
-      if (auto && telegramReady) { try { await tg(`⚠️ Coach-Bericht für ${day} fehlgeschlagen: ${message}`); } catch { /* egal */ } }
+      if (auto) await notify({ title: 'Coach-Bericht fehlgeschlagen', body: message, telegramText: `⚠️ Coach-Bericht für ${day} fehlgeschlagen: ${message}`, tag: 'coach-error' });
       return { status: 502, body: { error: message } };
     } finally {
       coachRunning = false;
@@ -199,7 +245,7 @@ ${r.text}
         const raw = await readBody(req, 16 * 1024);
         if (raw.trim()) { try { body = JSON.parse(raw); } catch { reply(400, { error: 'Ungültiges JSON' }); return; } }
         const day = /^\d{4}-\d{2}-\d{2}$/.test(body.day || '') ? body.day : localDay(now());
-        const r = await runCoach({ day, force: !!body.force, auto: !!body.auto, telegram: body.telegram !== false });
+        const r = await runCoach({ day, force: !!body.force, auto: !!body.auto, notifyUser: body.notify !== false && body.telegram !== false });
         reply(r.status, r.body);
         return;
       }
@@ -208,7 +254,33 @@ ${r.text}
       if (req.method === 'GET' && url.pathname === '/coach/latest') {
         const replies = await store.readJSON('coach-replies.json', []);
         const state = await store.readJSON('coach-state.json', {});
-        reply(200, { now: now(), configured: coachReady, telegram: telegramReady, replies: replies.slice(-7), lastRun: state.lastRun || null });
+        reply(200, { now: now(), configured: coachReady, telegram: telegramReady, pushDevices: (await store.readJSON('push-subs.json', [])).length, replies: replies.slice(-7), lastRun: state.lastRun || null });
+        return;
+      }
+
+      // Push: öffentlicher Schlüssel, Gerät an- und abmelden, Test
+      if (req.method === 'GET' && url.pathname === '/push/key') { reply(200, { publicKey: vapid.publicKey }); return; }
+      if (req.method === 'POST' && ['/push/subscribe', '/push/unsubscribe', '/push/test'].includes(url.pathname)) {
+        let body = {};
+        const raw = await readBody(req, 16 * 1024);
+        if (raw.trim()) { try { body = JSON.parse(raw); } catch { reply(400, { error: 'Ungültiges JSON' }); return; } }
+        const subs = await store.readJSON('push-subs.json', []);
+        if (url.pathname === '/push/subscribe') {
+          const sub = cleanSubscription(body.subscription);
+          if (!sub) { reply(400, { error: 'Ungültiges Push-Abo' }); return; }
+          const next = [...subs.filter((x) => x.endpoint !== sub.endpoint), { ...sub, at: now() }].slice(-5);
+          await store.writeJSON('push-subs.json', next);
+          reply(200, { ok: true, devices: next.length });
+          return;
+        }
+        if (url.pathname === '/push/unsubscribe') {
+          const next = subs.filter((x) => x.endpoint !== body.endpoint);
+          await store.writeJSON('push-subs.json', next);
+          reply(200, { ok: true, devices: next.length });
+          return;
+        }
+        const delivered = await pushAll({ title: 'GymTracker', body: 'Test: Benachrichtigungen vom Pi funktionieren ✓', tag: 'test', url: './#/food' });
+        reply(200, { ok: delivered > 0, delivered, devices: subs.length });
         return;
       }
 
@@ -238,7 +310,7 @@ ${r.text}
           lastWeightPost: await store.readJSON('weight-last-post.json', null),
           garminDays: (await store.readJSON('garmin.json', [])).length,
           garmin: await store.readJSON('garmin-status.json', null),
-          coach: { configured: coachReady, telegram: telegramReady, lastRun: (await store.readJSON('coach-state.json', {})).lastRun || null },
+          coach: { configured: coachReady, telegram: telegramReady, pushDevices: (await store.readJSON('push-subs.json', [])).length, lastRun: (await store.readJSON('coach-state.json', {})).lastRun || null },
           backups: (await store.listBackups()).slice(-5),
         });
         return;

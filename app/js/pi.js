@@ -9,6 +9,7 @@ import { toast } from './ui/dom.js';
 import { DEFAULT_PI_URL, SYNC_INTERVAL, normalizePiUrl, weightsToMeasurements, backupDue } from './lib/pi-sync.js';
 import { createBackup, serializeBackup } from './lib/backup.js';
 import { pushCoachPayload, syncCoachReplies } from './coach.js';
+import { refreshPushRegistration } from './push.js';
 
 /** { url, token } oder null, wenn nicht eingerichtet. */
 export async function piConfig() {
@@ -127,6 +128,7 @@ export async function autoPi({ force = false } = {}) {
   } catch { /* nächstes Mal */ }
   try {
     await pushCoachPayload();
+    await refreshPushRegistration();
     if (await syncCoachReplies() && /^\/($|food)/.test(currentPath())) refresh();
   } catch { /* nächstes Mal */ }
   try {

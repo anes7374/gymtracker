@@ -6,6 +6,7 @@ import { openSheet } from './sheets.js';
 import { refresh } from '../router.js';
 import * as repo from '../repo.js';
 import { askCoachNow, coachReply } from '../coach.js';
+import { pushState, enablePush } from '../push.js';
 import { dayKey, addDays } from '../lib/stats.js';
 import { fmtRelativeDay, fmtTime } from '../lib/format.js';
 
@@ -29,6 +30,15 @@ export function askCoachFlow(day) {
   return sheet;
 }
 
+/** Kleiner Knopf „Benachrichtigung einschalten“, solange sie aus ist. */
+async function pushHint() {
+  if ((await pushState()) !== 'off') return null;
+  const btn = h('button', { class: 'text-btn small', onclick: () => {
+    enablePush().then(() => { toast('🔔 Benachrichtigungen an'); btn.remove(); }).catch((err) => toast(err.message));
+  } }, '🔔 Benachrichtigung um 21:45 einschalten');
+  return btn;
+}
+
 function replyCard(reply, label, day) {
   const textEl = h('p', { class: 'coach-text clamp' }, reply.text);
   const more = h('button', { class: 'text-btn small', onclick: () => {
@@ -49,6 +59,17 @@ function replyCard(reply, label, day) {
  * gestern Abend. Ohne Einrichtung auf dem Pi: keine Karte.
  */
 export async function coachCard(day, isToday) {
+  const card = await coachCardInner(day, isToday);
+  if (!card || !isToday) return card;
+  const hint = await pushHint();
+  if (!hint) return card;
+  // „Coach fragen“ ist selbst ein Knopf – kein Knopf im Knopf
+  if (card.tagName === 'BUTTON') return h('div', { class: 'coach-wrap' }, card, hint);
+  card.append(hint);
+  return card;
+}
+
+async function coachCardInner(day, isToday) {
   const status = await repo.getMeta('coachStatus', null);
   const own = await coachReply(day);
   if (own) return replyCard(own, `${fmtRelativeDay(own.at)} ${fmtTime(own.at)}`, day);

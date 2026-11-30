@@ -1278,3 +1278,5 @@ body[data-area="food"] .area-btn.active { color: var(--success-text); }
 .coach-card .text-btn { align-self: flex-start; padding: 0; min-height: 32px; }
 .coach-sheet { padding: 4px 2px 16px; }
 .coach-sheet .coach-text { font-size: 16px; }
+.coach-wrap { display: flex; flex-direction: column; gap: 2px; }
+.coach-wrap > .text-btn { align-self: flex-start; }

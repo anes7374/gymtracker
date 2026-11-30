@@ -136,15 +136,19 @@ Läuft die Anmeldung ab, zeigt die App auf der Trainings-Startseite einen Hinwei
 **KI-Coach** (`server/lib/coach.mjs`, `server/coach/`): Die App schickt ihre Tagesdaten (`coachPayload`, wie „Daten“ im
 Tagesbericht) bei jeder Änderung und beim Verlassen an `POST /coach/payload`. Ein systemd-Timer (`gymcoach.timer`,
 21:45 und 23:30) ruft `POST /coach/run` auf: der Pi fragt Claude (`claude-opus-5-5`, Effort `medium`, serverseitige
-Ausweichmodelle bei Ablehnung) mit dem Coach-Prompt und schickt die Antwort per Telegram-Bot. Sonntags kommt der
-Wochenrückblick. In der App: Karte „Coach“ auf Ernährung → Heute, „Coach fragen“ im Tag-Menü und im Tagesbericht.
+Ausweichmodelle bei Ablehnung) mit dem Coach-Prompt und meldet die Antwort per **Web-Push** an die App (optional zusätzlich per Telegram-Bot).
+Sonntags kommt der Wochenrückblick. In der App: Karte „Coach“ auf Ernährung → Heute, „Coach fragen“ im Tag-Menü und im Tagesbericht.
 
-- `POST /coach/payload`, `POST /coach/run` (`{day?, force?, auto?, telegram?}`), `GET /coach/latest`
+- `POST /coach/payload`, `POST /coach/run` (`{day?, force?, auto?, notify?}`), `GET /coach/latest`
+- `GET /push/key`, `POST /push/subscribe|unsubscribe|test` – Web-Push ohne Abhängigkeiten (`server/lib/webpush.mjs`,
+  RFC 8291/8292, getestet gegen das RFC-Beispiel). iPhone: nur in der Home-Bildschirm-App; einschalten unter
+  Mehr → Raspberry Pi → Benachrichtigungen.
 - Der Prompt liegt **nur auf dem Pi** (`/etc/gymtracker/coach-prompt.txt`, root 600, per systemd-Credential gelesen) –
   er enthält persönliche Angaben und gehört nicht ins öffentliche Repo.
-- Einrichtung (API-Schlüssel und Bot-Token werden verdeckt abgefragt, Chat-ID wird automatisch gefunden):
+- Einrichtung (API-Schlüssel verdeckt, Telegram optional – Chat-ID wird automatisch gefunden):
   `ssh -t anes@<pi> "sudo bash /opt/gymtracker/coach/setup-coach.sh"`
-- Braucht das Anthropic-SDK (`@anthropic-ai/sdk`) unter `/opt/gymtracker/node_modules`.
+- Braucht das Anthropic-SDK: `cd server && npm install` (Version fest in `server/package.json`); `node_modules`
+  wird beim Aufspielen mitkopiert.
 
 ## Technik – und warum so
 

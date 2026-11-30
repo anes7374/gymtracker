@@ -17,6 +17,7 @@ import { fmtClock, fmtNum, fmtDateShort, fmtRelativeDay, count, parseNumber } fr
 import { DEFAULT_BULK_RULE } from '../lib/bulk.js';
 import { DEFAULT_PI_URL } from '../lib/pi-sync.js';
 import { savePiConfig, piStatus, syncWeights, syncGarmin, backupToPi } from '../pi.js';
+import { pushState, enablePush, disablePush, testPush } from '../push.js';
 import { DEFAULT_GOALS, carbsGoal } from '../lib/nutrition.js';
 
 const REST_PRESETS = [60, 90, 120, 150, 180, 240];
@@ -260,7 +261,37 @@ async function piSection() {
           return (g.count ? `✓ ${g.count} Garmin-Tage übernommen` : '✓ Keine neuen Garmin-Daten') + problem;
         }) }, icon('import', { size: 16 }), 'Garmin holen'),
         h('button', { class: 'chip', onclick: () => run('Sende Backup', async () => { const r = await backupToPi(); return `✓ Backup gespeichert (${Math.round(r.size / 1024)} KB)`; }) }, icon('share', { size: 16 }), 'Backup senden'))),
-    status);
+    status,
+    await pushBlock());
+}
+
+/** Benachrichtigungen (Coach-Bericht am Abend) ein-/ausschalten und testen. */
+async function pushBlock() {
+  const info = h('p', { class: 'muted small', style: { margin: 0 } });
+  const actions = h('div', { class: 'quick-actions' });
+  const TEXT = {
+    on: '🔔 An – der Coach-Bericht kommt um 21:45 als Mitteilung.',
+    off: 'Aus. Schalte sie ein, um um 21:45 über den Coach-Bericht benachrichtigt zu werden.',
+    denied: 'Blockiert. Erlauben unter iPhone-Einstellungen → Mitteilungen → GymTracker.',
+    unsupported: 'Dieses Gerät/dieser Browser unterstützt keine Benachrichtigungen.',
+    'need-homescreen': 'Geht auf dem iPhone nur in der Home-Bildschirm-App, nicht in Safari.',
+  };
+  const render = async (msg) => {
+    const st = await pushState();
+    info.textContent = msg || TEXT[st];
+    actions.replaceChildren(...[
+      st === 'off' ? h('button', { class: 'btn primary small', onclick: () => run(enablePush, '✓ Benachrichtigungen an') }, 'Einschalten') : null,
+      st === 'on' ? h('button', { class: 'chip', onclick: () => run(testPush, '✓ Test geschickt – kommt gleich an') }, 'Test senden') : null,
+      st === 'on' ? h('button', { class: 'chip', onclick: () => run(disablePush, 'Benachrichtigungen aus') }, 'Ausschalten') : null,
+    ].filter(Boolean));
+  };
+  // fn direkt im Antippen starten (iOS verlangt das für die Erlaubnis-Abfrage)
+  const run = (fn, ok) => {
+    info.textContent = '…';
+    fn().then(() => render(ok)).catch((err) => render('⚠️ ' + err.message));
+  };
+  await render();
+  return h('div', { class: 'setting-block' }, h('span', { class: 'field-label' }, 'Benachrichtigungen'), info, actions);
 }
 
 function section(title, ...children) {

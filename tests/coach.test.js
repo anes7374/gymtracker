@@ -104,12 +104,12 @@ test('sendTelegram: reiner Text an den Chat, Fehler werden gemeldet', async () =
   await assert.rejects(sendTelegram({ fetchFn: async () => ({ ok: false, status: 401 }), token: 'T', chatId: 1, text: 'x' }), { code: 'telegram' });
 });
 
-async function startApp(t, coach) {
+async function startApp(t, coach, fetchFn = fetch) {
   const dir = await mkdtemp(join(tmpdir(), 'gympi-coach-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const token = 'z'.repeat(40);
   const clock = { now: new Date(2026, 11, 1, 21, 45).getTime() };
-  const { server } = await createApp({ dataDir: dir, token, now: () => clock.now, coach });
+  const { server } = await createApp({ dataDir: dir, token, now: () => clock.now, coach, fetchFn });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -132,7 +132,7 @@ test('HTTP: ohne Einrichtung 503, Daten annehmen geht trotzdem', async (t) => {
 test('HTTP: Abendlauf – Erinnerung ohne Daten, dann Bericht, kein doppelter Lauf, Telegram', async (t) => {
   const client = fakeClient();
   const tg = fakeTelegram();
-  const { post, get, clock } = await startApp(t, { system: 'Coach', getClient: async () => client, telegram: { token: 'T', chatId: 7 }, fetchFn: tg.fn });
+  const { post, get, clock } = await startApp(t, { system: 'Coach', getClient: async () => client, telegram: { token: 'T', chatId: 7 } }, tg.fn);
 
   // 21:45 – noch keine Daten: einmal erinnern
   let r = await post('/coach/run', { auto: true });
@@ -158,7 +158,7 @@ test('HTTP: Abendlauf – Erinnerung ohne Daten, dann Bericht, kein doppelter La
   assert.equal(r.body.cached, true);
   assert.equal(client.calls.length, 1);
   // Knopf in der App: force, ohne Telegram
-  r = await post('/coach/run', { day: '2026-12-01', force: true, telegram: false });
+  r = await post('/coach/run', { day: '2026-12-01', force: true, notify: false });
   assert.equal(client.calls.length, 2);
   assert.equal(tg.sent.length, 2);
 
@@ -173,11 +173,38 @@ test('HTTP: Abendlauf – Erinnerung ohne Daten, dann Bericht, kein doppelter La
 test('HTTP: Fehler von Claude -> 502, Meldung per Telegram beim Abendlauf', async (t) => {
   const tg = fakeTelegram();
   const broken = { beta: { messages: { create: async () => { throw new Error('overloaded'); } } } };
-  const { post, get } = await startApp(t, { system: 'Coach', getClient: async () => broken, telegram: { token: 'T', chatId: 7 }, fetchFn: tg.fn });
+  const { post, get } = await startApp(t, { system: 'Coach', getClient: async () => broken, telegram: { token: 'T', chatId: 7 } }, tg.fn);
   await post('/coach/payload', { payload: P() });
   const r = await post('/coach/run', { auto: true });
   assert.equal(r.status, 502);
   assert.match(r.body.error, /overloaded/);
   assert.match(tg.sent[0].body.text, /fehlgeschlagen/);
   assert.equal((await get('/coach/latest')).lastRun.ok, false);
+});
+
+test('HTTP: Push – Gerät anmelden, Bericht als Mitteilung, abgelaufenes Abo verschwindet', async (t) => {
+  const pushed = [];
+  let status = 201;
+  const fetchFn = async (url, opts) => { pushed.push({ url, opts }); return { ok: status < 300, status }; };
+  const { post, get } = await startApp(t, { system: 'Coach', getClient: async () => fakeClient('Stark heute! '.repeat(30)) }, fetchFn);
+  const key = await get('/push/key');
+  assert.equal(Buffer.from(key.publicKey, 'base64url').length, 65);
+  const subscription = { endpoint: 'https://web.push.apple.com/QX123', keys: { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' } };
+  assert.equal((await post('/push/subscribe', { subscription: { ...subscription, endpoint: 'https://evil.example/x' } })).status, 400);
+  assert.equal((await post('/push/subscribe', { subscription })).body.devices, 1);
+  assert.equal((await post('/push/subscribe', { subscription })).body.devices, 1); // doppelt = einmal
+
+  assert.equal((await post('/push/test', {})).body.delivered, 1);
+  await post('/coach/payload', { payload: P() });
+  const r = await post('/coach/run', { auto: true });
+  assert.equal(r.body.reply.push, 1);
+  assert.equal(r.body.reply.telegram, undefined); // Telegram nicht eingerichtet
+  assert.equal(pushed.length, 2);
+  assert.equal(pushed[1].url, subscription.endpoint);
+  assert.match(pushed[1].opts.headers.Authorization, /^vapid t=.+, k=/);
+  assert.equal((await get('/coach/latest')).pushDevices, 1);
+
+  status = 410; // Gerät hat Benachrichtigungen abgeschaltet
+  await post('/push/test', {});
+  assert.equal((await get('/coach/latest')).pushDevices, 0);
 });
