@@ -1,0 +1,97 @@
+# Wächter: schaut alle 30 Minuten von außen, ob Pi und App erreichbar sind.
+#
+# Fragt die öffentliche Seite /health des Pi ab (nur ok/nicht ok, keine Daten)
+# und die App auf GitHub Pages. Gibt es ein Problem, öffnet der Wächter EIN
+# Issue „Wächter: …“ – GitHub schickt dazu eine Mail. Ist alles wieder gut,
+# schreibt er „wieder ok“ dazu und schließt es (zweite Mail). Kein Spam:
+# solange das Problem besteht, bleibt es bei dem einen Issue.
+#
+# Hinweis: GitHub pausiert zeitgesteuerte Abläufe, wenn 60 Tage lang nichts
+# ins Repo gepusht wurde – dann kommt eine Mail, und man kann ihn unter
+# Actions → Wächter mit „Enable workflow“ wieder einschalten.
+name: Wächter
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PI_URL: https://gympi.tail52a78c.ts.net
+      APP_URL: https://anes7374.github.io/gymtracker/
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Pi und App prüfen
+        id: check
+        run: |
+          problems=""
+          add() { problems="${problems}- $1"$'\n'; }
+
+          # Pi: bis zu 3 Versuche, damit ein kurzer Aussetzer keinen Alarm gibt
+          body=""
+          for i in 1 2 3; do
+            body=$(curl -fsS --max-time 20 "$PI_URL/health" 2>/dev/null) && break
+            body=""
+            sleep 20
+          done
+          if [ -z "$body" ]; then
+            add "**Pi nicht erreichbar** – Strom, WLAN oder Tailscale prüfen (Pi neu einstecken hilft oft)."
+          else
+            echo "Pi: $body"
+            g_ok=$(jq -r '.checks.garmin.ok' <<<"$body")
+            g_age=$(jq -r '.checks.garmin.ageMin // "?"' <<<"$body")
+            g_problem=$(jq -r '.checks.garmin.problem // ""' <<<"$body")
+            c_ok=$(jq -r '.checks.coach.ok' <<<"$body")
+            if [ "$g_ok" != "true" ]; then
+              case "$g_problem" in
+                auth) add "**Garmin-Anmeldung abgelaufen** – garmin_login.py auf dem Pi neu ausführen." ;;
+                "")   add "**Garmin-Daten veraltet** – letzte Meldung vor $g_age min." ;;
+                *)    add "**Garmin-Abholen klappt nicht** ($g_problem, letzte Meldung vor $g_age min)." ;;
+              esac
+            fi
+            if [ "$c_ok" != "true" ]; then
+              add "**Coach-Abendbericht** – letzter Lauf fehlgeschlagen oder Timer lief über 26 h nicht."
+            fi
+          fi
+
+          # App auf GitHub Pages
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$APP_URL")
+          [ "$code" = "200" ] || add "**App nicht erreichbar** (GitHub Pages antwortet mit $code)."
+
+          {
+            echo "problems<<EOF"
+            printf '%s' "$problems"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          if [ -n "$problems" ]; then printf 'Probleme:\n%s' "$problems"; else echo "Alles ok."; fi
+
+      - name: Issue öffnen oder schließen
+        env:
+          PROBLEMS: ${{ steps.check.outputs.problems }}
+        run: |
+          gh label create waechter --color B60205 --description "Meldungen vom Wächter" --force >/dev/null
+          open=$(gh issue list --label waechter --state open --json number --jq '.[0].number // empty')
+          now=$(TZ=Europe/Vienna date '+%d.%m. %H:%M')
+          if [ -n "$PROBLEMS" ]; then
+            if [ -z "$open" ]; then
+              printf '@anes7374 Der Wächter hat um %s ein Problem bemerkt:\n\n%s\nSobald alles wieder läuft, schließt sich dieses Issue von selbst.\n' "$now" "$PROBLEMS" > body.md
+              gh issue create --label waechter --title "Wächter: Problem seit $now" --body-file body.md
+            else
+              echo "Issue #$open ist schon offen – keine neue Mail."
+            fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --comment "✅ Um $now wieder alles ok."
+          fi

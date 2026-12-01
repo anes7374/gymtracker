@@ -1,7 +1,8 @@
 // GymTracker-Dienst für den Raspberry Pi: nimmt Gewichte vom iOS-Kurzbefehl an,
 // liefert sie an die App und hebt Backups auf. Ohne Abhängigkeiten (nur Node).
 //
-// Alle Endpunkte außer /health brauchen „Authorization: Bearer <TOKEN>“.
+// /health ist öffentlich (nur ok/nicht ok, für den Wächter auf GitHub).
+// Alle anderen Endpunkte brauchen „Authorization: Bearer <TOKEN>“.
 // CORS nur für die App-Adresse(n) aus ALLOWED_ORIGINS.
 
 import { createServer } from 'node:http';
@@ -11,8 +12,9 @@ import { parseWeightInput, mergeWeights, weightsSince, deleteWeights, deletedSin
 import { normalizeGarminDay, mergeGarmin, garminSince, normalizeFetchStatus } from './lib/garmin.mjs';
 import { COACH_DEFAULTS, localDay, payloadProblem, storePayload, freshenPayload, askCoach, storeReply, sendTelegram, applyNotes } from './lib/coach.mjs';
 import { generateVapidKeys, cleanSubscription, sendPush } from './lib/webpush.mjs';
+import { garminAlert, unitAlert, healthChecks } from './lib/alerts.mjs';
 
-export const VERSION = '1.6.0';
+export const VERSION = '1.7.0';
 const MAX_BODY = 25 * 1024 * 1024; // Backups können ein paar MB groß werden
 
 function tokenOk(header, token) {
@@ -157,6 +159,21 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
     }
   }
 
+  /** Zustand der Überwachung lesen (kaputte Datei = neu anfangen). */
+  const readAlerts = () => store.readJSON('alerts.json', {}).catch(() => ({}));
+
+  /** Öffentlicher Gesundheits-Check – darf nie selbst scheitern. */
+  async function health() {
+    const safe = (name, fb) => store.readJSON(name, fb).catch(() => fb);
+    const c = healthChecks({
+      garminStatus: await safe('garmin-status.json', null),
+      coachReady,
+      coachAuto: (await safe('coach-state.json', {})).lastAuto || null,
+      now: now(),
+    });
+    return { ok: c.ok, version: VERSION, time: now(), checks: c.checks };
+  }
+
   const server = createServer(async (req, res) => {
     const origin = req.headers.origin;
     const cors = origin && allowedOrigins.includes(origin)
@@ -166,7 +183,7 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
     try {
       const url = new URL(req.url, 'http://localhost');
       if (req.method === 'OPTIONS') { res.writeHead(cors['Access-Control-Allow-Origin'] ? 204 : 403, cors); res.end(); return; }
-      if (url.pathname === '/health') { reply(200, { ok: true, version: VERSION, time: now() }); return; }
+      if (url.pathname === '/health') { reply(200, await health()); return; }
       if (!tokenOk(req.headers.authorization, token)) { reply(401, { error: 'Nicht berechtigt' }); return; }
 
       // Gewicht vom Kurzbefehl
@@ -219,7 +236,15 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
           ({ added, changed } = r);
           if (added || changed) await store.writeJSON('garmin.json', r.all);
         }
-        if (body?.status) await store.writeJSON('garmin-status.json', normalizeFetchStatus(body.status, now()));
+        if (body?.status) {
+          const status = normalizeFetchStatus(body.status, now());
+          await store.writeJSON('garmin-status.json', status);
+          // Bei länger anhaltenden Problemen selbst per Push melden
+          const alerts = await readAlerts();
+          const a = garminAlert(alerts.garmin, status, now());
+          await store.writeJSON('alerts.json', { ...alerts, garmin: a.state });
+          if (a.alert) await notify({ ...a.alert, tag: 'alert-garmin', url: './#/settings' });
+        }
         reply(200, { ok: true, received: days.length, added, changed });
         return;
       }
@@ -268,6 +293,11 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
         if (raw.trim()) { try { body = JSON.parse(raw); } catch { reply(400, { error: 'Ungültiges JSON' }); return; } }
         const day = /^\d{4}-\d{2}-\d{2}$/.test(body.day || '') ? body.day : localDay(now());
         const r = await runCoach({ day, force: !!body.force, auto: !!body.auto, notifyUser: body.notify !== false && body.telegram !== false });
+        if (body.auto) {
+          // Für den Wächter: lief der Abend-Timer, und ging es gut? (keine Daten ist kein Fehler)
+          const state = await store.readJSON('coach-state.json', {}).catch(() => ({}));
+          await store.writeJSON('coach-state.json', { ...state, lastAuto: { at: now(), result: r.status >= 500 ? 'error' : 'ok' } });
+        }
         reply(r.status, r.body);
         return;
       }
@@ -289,6 +319,19 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
         const next = notes.filter((n) => n.id !== body?.id);
         await store.writeJSON('coach-notes.json', next);
         reply(200, { ok: true, removed: notes.length - next.length, notes: next });
+        return;
+      }
+
+      // Meldung von systemd, wenn ein Dienst fehlschlägt (gymalert@.service)
+      if (req.method === 'POST' && url.pathname === '/alert') {
+        let body;
+        try { body = JSON.parse(await readBody(req, 4096)); } catch { reply(400, { error: 'Ungültiges JSON' }); return; }
+        const alerts = await readAlerts();
+        const a = unitAlert(alerts.units, String(body?.unit || ''), now());
+        if (a.unknown) { reply(400, { error: 'Unbekannter Dienst' }); return; }
+        await store.writeJSON('alerts.json', { ...alerts, units: a.state });
+        const sent = a.alert ? await notify({ ...a.alert, telegramText: a.alert.body, tag: 'alert-' + body.unit, url: './#/settings' }) : null;
+        reply(200, { ok: true, notified: !!a.alert, push: sent?.push ?? 0 });
         return;
       }
 

@@ -2,6 +2,8 @@
 Description=GymTracker: Abendbericht vom KI-Coach anfordern
 After=network-online.target gymtracker.service
 Wants=network-online.target
+# Schlägt der Dienst fehl, schickt der Pi eine Warnung per Push
+OnFailure=gymalert@%n.service
 
 [Service]
 Type=oneshot

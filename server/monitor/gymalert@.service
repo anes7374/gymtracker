@@ -1,0 +1,13 @@
+[Unit]
+Description=GymTracker: Warnung per Push, weil %i fehlgeschlagen ist
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/gymtracker/env
+ExecStart=/bin/sh /opt/gymtracker/monitor/alert.sh %i
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6
