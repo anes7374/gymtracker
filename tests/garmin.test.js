@@ -125,3 +125,17 @@ test('HTTP: /garmin/refresh – Anforderung schreiben, aber nicht öfter als min
   assert.equal(r.requested, false);                           // Abholen war gerade erst
   assert.equal(r.statusAt, clock - 61_000);
 });
+
+test('HTTP: /garmin/refresh – kaputte Anforderungs-Datei führt nicht zu Fehler 500', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'gympi-refresh2-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(join(dir, 'garmin-refresh.request'), '{at:0}'); // kein gültiges JSON
+  const token = 'k'.repeat(40);
+  const { server } = await createApp({ dataDir: dir, token });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/garmin/refresh`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{}' });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).requested, true);
+});

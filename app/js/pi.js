@@ -83,8 +83,10 @@ export async function syncGarmin({ refresh = false, wait = false, minAge = 60000
   const cfg = await piConfig();
   if (!cfg) return { count: 0, status: null };
   if (refresh) {
-    // Pi soll sofort bei Garmin nachfragen; mit wait warten, bis er fertig ist (max. 45 s)
-    const r = await call(cfg, '/garmin/refresh', { method: 'POST', body: JSON.stringify({ minAge }) });
+    // Pi soll sofort bei Garmin nachfragen; mit wait warten, bis er fertig ist (max. 45 s).
+    // Klappt das Nachfragen nicht, trotzdem den vorhandenen Stand vom Pi holen.
+    let r = { requested: false };
+    try { r = await call(cfg, '/garmin/refresh', { method: 'POST', body: JSON.stringify({ minAge }) }); } catch { /* weiter */ }
     if (r.requested && wait) {
       for (let i = 0; i < 15; i++) {
         await new Promise((res) => setTimeout(res, 3000));

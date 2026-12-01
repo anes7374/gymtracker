@@ -233,7 +233,8 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
         if (raw.trim()) { try { body = JSON.parse(raw); } catch { reply(400, { error: 'Ungültiges JSON' }); return; } }
         const minAge = Math.max(60000, Number(body.minAge) || 60000);
         const status = await store.readJSON('garmin-status.json', null);
-        const last = await store.readJSON('garmin-refresh.request', null);
+        // Kaputte Anforderungs-Datei (z. B. von Hand geändert) einfach überschreiben
+        const last = await store.readJSON('garmin-refresh.request', null).catch(() => null);
         const lastAt = Math.max(status?.at || 0, last?.at || 0);
         if (now() - lastAt < minAge) { reply(200, { ok: true, requested: false, statusAt: status?.at || 0 }); return; }
         await store.writeJSON('garmin-refresh.request', { at: now() });
