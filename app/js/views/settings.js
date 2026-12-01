@@ -19,6 +19,7 @@ import { DEFAULT_PI_URL } from '../lib/pi-sync.js';
 import { savePiConfig, piStatus, syncWeights, syncGarmin, backupToPi } from '../pi.js';
 import { pushState, enablePush, disablePush, testPush } from '../push.js';
 import { DEFAULT_GOALS, carbsGoal } from '../lib/nutrition.js';
+import { dayKey } from '../lib/stats.js';
 
 const REST_PRESETS = [60, 90, 120, 150, 180, 240];
 
@@ -258,7 +259,11 @@ async function piSection() {
         h('button', { class: 'chip', onclick: () => run('Frage bei Garmin nach (bis zu 45 s)', async () => {
           const g = await syncGarmin({ refresh: true, wait: true });
           const problem = g.status && !g.status.ok ? ` · ⚠️ ${g.status.message || 'Abholen auf dem Pi fehlgeschlagen'}` : '';
-          return (g.count ? `✓ ${g.count} Garmin-Tage übernommen` : '✓ Keine neuen Garmin-Daten') + problem;
+          const today = (await repo.garminDays()).find((d) => d.day === dayKey(Date.now()));
+          const steps = today?.steps != null ? ` · heute ${fmtNum(today.steps, 0)} Schritte` : '';
+          // Garmin rechnet nach dem Sync der Uhr ein paar Minuten nach – der Pi fragt von selbst nochmal
+          const later = g.count ? '' : ' · Garmin rechnet oft ein paar Minuten nach, der Pi fragt in 4 Min. von selbst nochmal.';
+          return (g.count ? `✓ ${g.count} Garmin-Tage übernommen` : '✓ Keine neuen Garmin-Daten') + steps + problem + later;
         }) }, icon('import', { size: 16 }), 'Garmin holen'),
         h('button', { class: 'chip', onclick: () => run('Sende Backup', async () => { const r = await backupToPi(); return `✓ Backup gespeichert (${Math.round(r.size / 1024)} KB)`; }) }, icon('share', { size: 16 }), 'Backup senden'))),
     status,

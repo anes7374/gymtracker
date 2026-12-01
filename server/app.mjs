@@ -14,7 +14,7 @@ import { COACH_DEFAULTS, localDay, payloadProblem, storePayload, freshenPayload,
 import { generateVapidKeys, cleanSubscription, sendPush } from './lib/webpush.mjs';
 import { garminAlert, unitAlert, healthChecks } from './lib/alerts.mjs';
 
-export const VERSION = '1.7.0';
+export const VERSION = '1.7.1';
 const MAX_BODY = 25 * 1024 * 1024; // Backups können ein paar MB groß werden
 
 function tokenOk(header, token) {
@@ -45,8 +45,9 @@ function readBody(req, limit = MAX_BODY) {
  * coach (optional): { getClient: async () => Anthropic-Client, system: Prompt-Text,
  *   model?, effort?, telegram?: { token, chatId } }
  * fetchFn: für Push/Telegram (im Test eine Attrappe) · pushSubject: Kontakt-URL für VAPID
+ * garminFollowUp: nach „Garmin holen“ so viele ms später noch einmal nachfragen (0 = nie)
  */
-export async function createApp({ dataDir, token, allowedOrigins = [], now = () => Date.now(), coach = null, fetchFn = fetch, pushSubject = 'https://anes7374.github.io/gymtracker/' }) {
+export async function createApp({ dataDir, token, allowedOrigins = [], now = () => Date.now(), coach = null, fetchFn = fetch, pushSubject = 'https://anes7374.github.io/gymtracker/', garminFollowUp = 4 * 60000 }) {
   if (!token || token.length < 24) throw new Error('TOKEN fehlt oder ist zu kurz (mind. 24 Zeichen)');
   const store = createStore(dataDir);
   await store.init();
@@ -174,6 +175,18 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
     return { ok: c.ok, version: VERSION, time: now(), checks: c.checks };
   }
 
+  // Garmin rechnet Tageswerte nach dem Sync der Uhr erst ein paar Minuten nach –
+  // deshalb nach „Garmin holen“ später automatisch noch einmal abholen.
+  let followUpTimer = null;
+  function scheduleGarminFollowUp() {
+    if (!garminFollowUp) return;
+    clearTimeout(followUpTimer);
+    followUpTimer = setTimeout(() => {
+      store.writeJSON('garmin-refresh.request', { at: now(), followUp: true }).catch((err) => console.error('Garmin-Nachfrage:', err.message));
+    }, garminFollowUp);
+    followUpTimer.unref?.();
+  }
+
   const server = createServer(async (req, res) => {
     const origin = req.headers.origin;
     const cors = origin && allowedOrigins.includes(origin)
@@ -263,6 +276,7 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
         const lastAt = Math.max(status?.at || 0, last?.at || 0);
         if (now() - lastAt < minAge) { reply(200, { ok: true, requested: false, statusAt: status?.at || 0 }); return; }
         await store.writeJSON('garmin-refresh.request', { at: now() });
+        scheduleGarminFollowUp();
         reply(200, { ok: true, requested: true, statusAt: status?.at || 0 });
         return;
       }
@@ -398,5 +412,6 @@ export async function createApp({ dataDir, token, allowedOrigins = [], now = () 
       if (!err.status) console.error(err);
     }
   });
+  server.on('close', () => clearTimeout(followUpTimer));
   return { server, store };
 }

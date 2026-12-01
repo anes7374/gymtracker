@@ -27,13 +27,22 @@ export function h(tag, props, ...children) {
 export function append(el, children) {
   for (const c of children.flat(Infinity)) {
     if (c == null || c === false || c === true) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    el.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
   }
   return el;
 }
 
+// Wie das eingebaute append, aber null/false/undefined werden übersprungen
+// (das eingebaute schreibt sonst „null“ als Text auf die Seite).
+function safeAppend(...children) { append(this, children); }
+
+/**
+ * Element leeren. Rückgabe: dasselbe Element – sein .append(...) ignoriert
+ * danach null/false, damit clear(x).append(a, cond ? b : null) sicher ist.
+ */
 export function clear(el) {
-  while (el.firstChild) el.firstChild.remove();
+  el.replaceChildren();
+  if (el.append !== safeAppend) el.append = safeAppend;
   return el;
 }
 
