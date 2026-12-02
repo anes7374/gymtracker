@@ -1284,3 +1284,35 @@ body[data-area="food"] .area-btn.active { color: var(--success-text); }
 .coach-notes { display: flex; flex-direction: column; gap: 8px; }
 .coach-note { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
 .coach-note-text { flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.4; }
+
+/* --- Nährstoffe (Mikros) --- */
+.micro-intro { margin: 0 4px; }
+.micro-card { padding: 6px 0; }
+.micro-head { font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); margin: 8px 16px 4px; }
+.micro-row {
+  display: grid; grid-template-columns: 1fr auto 52px; grid-template-areas: "label value status" "bar bar bar";
+  align-items: center; gap: 4px 10px; width: 100%; padding: 10px 16px; text-align: left;
+}
+.micro-item + .micro-item { border-top: 1px solid var(--border); }
+.micro-label { grid-area: label; font-weight: 600; }
+.micro-value { grid-area: value; font-size: 14px; font-variant-numeric: tabular-nums; }
+.micro-status { grid-area: status; text-align: right; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.micro-bar { grid-area: bar; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.micro-bar span { display: block; height: 100%; border-radius: 3px; background: var(--success); }
+.st-ok .micro-status { color: var(--success-text); }
+.st-low .micro-bar span, .st-info .micro-bar span { background: var(--warm); }
+.st-low .micro-status { color: var(--warm); }
+.st-gap .micro-bar span, .st-over .micro-bar span { background: var(--danger); }
+.st-gap .micro-status, .st-over .micro-status { color: var(--danger-text); }
+.st-info .micro-status { color: var(--text-3); }
+.micro-tips { padding: 0 16px 10px; }
+.micro-tips p { margin: 0 0 6px; }
+.micro-coverage { text-align: left; }
+.micro-map { display: flex; flex-direction: column; gap: 6px; }
+.micro-map > p { margin: 0 0 6px; }
+.micro-pick .input { margin-bottom: 10px; }
+.micro-none { color: var(--warm); }
+.micro-line { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; position: relative; width: 100%; text-align: left; padding-right: 40px; }
+.micro-line .icon { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); }
+.micro-line-text { font-weight: 600; }
+.micro-line-text.ok { color: var(--success-text); }

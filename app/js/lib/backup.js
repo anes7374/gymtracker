@@ -68,6 +68,13 @@ function cleanFood(f) {
   if (str(f.barcode).trim()) out.barcode = f.barcode.trim();
   if (f.portion && nonNeg(f.portion.grams) > 0) out.portion = { name: str(f.portion.name, 'Portion') || 'Portion', grams: nonNeg(f.portion.grams) };
   if (f.fav) out.fav = true;
+  if (str(f.blsCode).trim()) out.blsCode = f.blsCode.trim();
+  // Nährstoff-Zuordnung (BLS-Eintrag oder bewusst „keine Daten“)
+  if (f.microRef && typeof f.microRef === 'object') {
+    const r = f.microRef;
+    if (str(r.code).trim()) out.microRef = { code: r.code.trim(), name: str(r.name), ...(r.auto ? { auto: true } : {}) };
+    else if (r.none) out.microRef = { none: true, ...(r.auto ? { auto: true } : {}) };
+  }
   for (const k of ['createdAt', 'updatedAt']) if (num(f[k]) != null) out[k] = num(f[k]);
   return out;
 }

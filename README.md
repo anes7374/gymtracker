@@ -107,6 +107,8 @@ Die App hat **zwei Bereiche** mit eigener Tab-Leiste; umgeschaltet wird oben lin
 - Grundnahrungsmittel: Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 – Deutsche
   Nährstoffdatenbank. Karlsruhe. DOI: 10.25826/Data20251217-134202-0 – Lizenz CC BY 4.0. Umgewandelt in
   `app/data/bls.json` (nur Energie, Protein, Kohlenhydrate, Fett, Ballaststoffe, Zucker je 100 g).
+  Vitamine, Mineralstoffe, Ballaststoffe und Salz für die Seite „Nährstoffe“ in `app/data/bls-micro.json`
+  (mit `tools/bls-micro.py` aus der BLS-Excel-Datei erzeugt). Bedarf: D-A-CH-Referenzwerte.
 - Markenprodukte: Open Food Facts (openfoodfacts.org), Open Database License (ODbL).
 - Barcode-Erkennung: zxing-wasm 3.1.6 (MIT-Lizenz, `app/vendor/zxing/`).
 

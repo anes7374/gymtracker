@@ -6,16 +6,21 @@ import * as repo from './repo.js';
 import { coachPayload } from './lib/coach-data.js';
 import { dayKey } from './lib/stats.js';
 import { piCall, piConfig, syncWeights, syncGarmin } from './pi.js';
+import { buildMicroReport } from './micros-data.js';
+import { coachMicros } from './lib/micros.js';
 
 /** Datenpaket für einen Tag – dasselbe, das „Daten“ im Tagesbericht kopiert. */
 export async function buildCoachPayload(day) {
   const settings = await repo.settings();
   const ex = new Map((await repo.exercises()).map((x) => [x.id, x]));
+  // Mikronährstoffe: Fehler (z. B. Tabelle nicht ladbar) dürfen den Coach nicht blockieren
+  let micros = null;
+  try { micros = coachMicros((await buildMicroReport(day)).report); } catch { /* ohne */ }
   return coachPayload({
     day, workouts: await repo.workouts(), prInfo: await repo.prInfo(), foodLog: await repo.foodLog(),
     goals: settings.nutritionGoals, measurements: await repo.measurements(), rule: settings.bulkRule, notes: await repo.dayNotes(),
     ranges: settings.repRanges || {}, stepOf: (id) => settings.weightSteps?.[id] ?? 2.5,
-    nameOf: (id) => repo.exerciseName(id), exerciseOf: (id) => ex.get(id), garmin: await repo.garminDays(),
+    nameOf: (id) => repo.exerciseName(id), exerciseOf: (id) => ex.get(id), garmin: await repo.garminDays(), micros,
   });
 }
 

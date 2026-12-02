@@ -16,6 +16,7 @@ import { ingredientsOfEntry, ingredientMacros, rescaleIngredientEntry } from '..
 import { recipeEntrySheet, saveRecipeEntry } from '../ui/recipe-sheet.js';
 import { planCard, importPlanFlow, undoPlanFlow } from '../ui/plan-ui.js';
 import { coachCard, askCoachFlow } from '../ui/coach-card.js';
+import { microsLine } from './micros.js';
 import { buildCoachPayload } from '../coach.js';
 import { dayKey, startOfWeek, addDays } from '../lib/stats.js';
 import { fmtNum, fmtDate, parseNumber } from '../lib/format.js';
@@ -45,6 +46,15 @@ export async function foodDayView(day = todayKey()) {
     h('button', { class: 'icon-btn', 'aria-label': 'Nächster Tag', disabled: day >= lastDay, onclick: () => go(dayKey(addDays(ts, 1))) }, icon('chevron'))));
 
   body.append(summaryCard(s));
+
+  // Nährstoffe (Ø 7 Tage) – eine Zeile, lädt im Hintergrund nach, blockiert die Seite nicht
+  if (day <= todayKey()) {
+    const slot = h('div', { class: 'micro-slot' });
+    body.append(slot);
+    microsLine(day, () => navigate(isToday ? '/food/micros' : '/food/micros/' + day))
+      .then((el) => { if (el) slot.replaceWith(el); else slot.remove(); })
+      .catch(() => slot.remove());
+  }
 
   // Gewicht & Bulk (nur heute) – mit „Ziel übernehmen“
   if (isToday) {

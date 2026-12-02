@@ -35,7 +35,7 @@ const RULE_TEXT = {
  */
 export function coachPayload(input) {
   const { day, now = Date.now(), workouts = [], prInfo = new Map(), foodLog = [], goals, measurements = [], rule, notes = new Map(),
-    ranges = {}, stepOf = () => 2.5, nameOf = (id) => id, exerciseOf = () => null, garmin = [] } = input;
+    ranges = {}, stepOf = () => 2.5, nameOf = (id) => id, exerciseOf = () => null, garmin = [], micros = null } = input;
   const garminByDay = new Map(garmin.map((x) => [x.day, x]));
   const [y, m, d] = day.split('-').map(Number);
   const dayTs = new Date(y, m - 1, d, 12).getTime();
@@ -173,6 +173,7 @@ export function coachPayload(input) {
     kraft,
     woche,
     schlaf: coachSleep(recoveryFor(garmin, day)), // Garmin über den Pi; null = keine Daten
+    mikros: micros, // Vitamine, Mineralstoffe, Ballaststoffe, Gemüse/Obst (coachMicros); null = keine Daten
     hinweis_daten: 'Essens-Uhrzeiten sind Eintragszeiten. Fehlende Werte = nicht erfasst.',
   };
 }

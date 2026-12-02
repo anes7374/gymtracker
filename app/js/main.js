@@ -27,6 +27,7 @@ import { foodDayView } from './views/food.js';
 import { addFoodView } from './views/food-add.js';
 import { foodsView, recipeView } from './views/foods.js';
 import { foodStatsView } from './views/food-stats.js';
+import { microsView } from './views/micros.js';
 
 route(/^\/$/, homeView);
 route(/^\/workout$/, activeWorkoutView);
@@ -49,6 +50,8 @@ route(/^\/food$/, foodDayView);
 route(/^\/food\/day\/(\d{4}-\d{2}-\d{2})$/, foodDayView);
 route(/^\/food\/add\/(\d{4}-\d{2}-\d{2})\/(\w+)$/, addFoodView);
 route(/^\/food\/stats$/, foodStatsView);
+route(/^\/food\/micros$/, () => microsView());
+route(/^\/food\/micros\/(\d{4}-\d{2}-\d{2})$/, microsView);
 route(/^\/foods$/, foodsView);
 route(/^\/recipe\/([\w-]+)$/, recipeView);
 
