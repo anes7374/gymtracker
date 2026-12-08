@@ -1,0 +1,6 @@
+[Unit]
+Description=GymTracker: Netz-Aufpasser (WLAN neu starten, notfalls Pi neu starten)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /opt/gymtracker/monitor/netcheck.sh

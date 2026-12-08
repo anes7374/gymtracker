@@ -50,7 +50,7 @@ chmod -R a+rX "$APP"
 
 # --- 3. Dienste und Garmin-Skripte, nur was sich geändert hat
 changed=""
-for f in "$SRC"/coach/*.service "$SRC"/coach/*.timer "$SRC"/garmin/*.service "$SRC"/garmin/*.timer "$SRC"/garmin/*.path "$SRC"/monitor/*.service; do
+for f in "$SRC"/coach/*.service "$SRC"/coach/*.timer "$SRC"/garmin/*.service "$SRC"/garmin/*.timer "$SRC"/garmin/*.path "$SRC"/monitor/*.service "$SRC"/monitor/*.timer; do
   [ -f "$f" ] || continue
   n=$(basename "$f")
   if ! cmp -s "$f" "$UNITS/$n"; then
@@ -62,10 +62,20 @@ for f in "$SRC"/garmin/*.py; do
   n=$(basename "$f")
   cmp -s "$f" "/opt/gymgarmin/$n" || { install -m 644 -o root -g root "$f" "/opt/gymgarmin/$n"; changed="$changed $n"; }
 done
+# Systemeinstellungen (Protokoll, WLAN-Stromsparen)
+put_conf() {
+  mkdir -p "$(dirname "$2")"
+  cmp -s "$1" "$2" || { install -m 644 -o root -g root "$1" "$2"; changed="$changed $(basename "$2")"; }
+}
+put_conf "$SRC/monitor/journald-gympi.conf" /etc/systemd/journald.conf.d/90-gympi.conf
+put_conf "$SRC/monitor/nm-wifi-powersave.conf" /etc/NetworkManager/conf.d/gympi-wifi-powersave.conf
 if [ -n "$changed" ]; then
   systemctl daemon-reload
   say "Aktualisiert:$changed"
 fi
+case "$changed" in *90-gympi.conf*) mkdir -p /var/log/journal; systemctl restart systemd-journald ;; esac
+# WLAN-Einstellung wirkt erst nach Neuverbindung – nicht hier (würde SSH kappen), sondern beim nächsten Neustart
+for t in "$SRC"/monitor/*.timer; do [ -f "$t" ] && systemctl enable --now "$(basename "$t")" >/dev/null 2>&1; done
 systemd-analyze verify "$UNITS"/gym*.service "$UNITS"/gym*.timer "$UNITS"/gym*.path >/dev/null 2>&1 \
   || rollback "systemd meldet Fehler in den Dienst-Dateien"
 
@@ -83,7 +93,7 @@ code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H "Authorization: Be
 [ "$code" = "200" ] || rollback "/status antwortet mit $code"
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H "Authorization: Bearer $TOKEN" -d '{"minAge":86400000}' "http://127.0.0.1:$PORT/garmin/refresh")
 [ "$code" = "200" ] || rollback "/garmin/refresh antwortet mit $code"
-for u in gymcoach.timer gymgarmin.timer gymgarmin-refresh.path; do
+for u in gymcoach.timer gymgarmin.timer gymgarmin-refresh.path gymnetcheck.timer; do
   systemctl is-active --quiet "$u" || rollback "$u läuft nicht"
 done
 
