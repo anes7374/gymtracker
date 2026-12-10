@@ -168,6 +168,15 @@ function cleanGarminDay(g) {
     if (grp === 'hrv' && /^[A-Z_]{2,20}$/.test(str(g.hrv.status))) o.status = g.hrv.status;
     if (Object.keys(o).length) out[grp] = o;
   }
+  const napMin = nonNeg(g.naps?.minutes);
+  if (napMin > 0) {
+    const clock = (v) => (/^\d{2}:\d{2}$/.test(str(v)) ? v : null);
+    const list = (Array.isArray(g.naps.list) ? g.naps.list : []).slice(0, 6)
+      .map((n) => ({ minutes: nonNeg(n?.minutes), start: clock(n?.start), end: clock(n?.end) }))
+      .filter((n) => n.minutes > 0)
+      .map((n) => Object.fromEntries(Object.entries(n).filter(([, v]) => v != null)));
+    out.naps = { minutes: napMin, list };
+  }
   return Object.keys(out).length > 1 ? out : null;
 }
 

@@ -45,6 +45,18 @@ test('normalizeGarminDay: fehlende Teile weglassen, leere oder kaputte Tage verw
   assert.deepEqual(normalizeGarminDay({ date: '2026-11-30', stats: { totalSteps: '900', restingHeartRate: 50 } }), { day: '2026-11-30', restingHr: 50 });
 });
 
+test('normalizeGarminDay: Nickerchen mit lokaler Uhrzeit, auch ohne Nachtschlaf', () => {
+  const sleep = {
+    napTimeSeconds: 2760,
+    dailyNapDTOS: [{ napTimeSec: 2760, napStartTimestampGMT: '2026-12-10T13:42:38', napEndTimestampGMT: '2026-12-10T14:28:38', napStartTimeOffset: 60, napEndTimeOffset: 60 }],
+  };
+  assert.deepEqual(normalizeGarminDay({ date: '2026-12-10', sleep }),
+    { day: '2026-12-10', naps: { minutes: 46, list: [{ minutes: 46, start: '14:42', end: '15:28' }] } });
+  // nur die Summe, keine Liste -> trotzdem übernehmen
+  assert.deepEqual(normalizeGarminDay({ date: '2026-12-10', sleep: { napTimeSeconds: 1800 } }).naps, { minutes: 30, list: [] });
+  assert.equal(normalizeGarminDay({ date: '2026-12-10', stats: { totalSteps: 10 }, sleep: { napTimeSeconds: 0 } }).naps, undefined);
+});
+
 test('mergeGarmin: neu, unverändert, geändert; sortiert und begrenzt', () => {
   const a = normalizeGarminDay(RAW);
   const b = normalizeGarminDay({ ...RAW, date: '2026-11-29' });

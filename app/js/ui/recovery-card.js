@@ -5,7 +5,7 @@ import { h } from './dom.js';
 import { icon } from './icons.js';
 import { navigate } from '../router.js';
 import * as repo from '../repo.js';
-import { recoveryFor, latestDay, fmtSleep, HRV_STATUS, SLEEP_QUALITY } from '../lib/recovery.js';
+import { recoveryFor, latestDay, fmtSleep, napText, HRV_STATUS, SLEEP_QUALITY } from '../lib/recovery.js';
 import { dayKey } from '../lib/stats.js';
 import { fmtRelativeDay, fmtNum } from '../lib/format.js';
 
@@ -58,6 +58,7 @@ export async function recoveryCard() {
   if (!hasToday) foot.push(`Stand: ${fmtRelativeDay(dayTs(day))} – heute noch nichts von der Uhr`);
   if (todayRec?.steps != null) foot.push(`${fmtNum(todayRec.steps, 0)} Schritte heute` + (todayRec.stepGoal ? ` (Ziel ${fmtNum(todayRec.stepGoal, 0)})` : ''));
   if (s?.start && s?.end) foot.push(`geschlafen ${s.start}–${s.end}`);
+  if (napText(todayRec?.naps)) foot.push(napText(todayRec.naps));
 
   return h('div', { class: 'card recovery-card' },
     h('div', { class: 'rec-head' }, h('span', { class: 'eyebrow' }, 'Erholung'), h('span', { class: 'muted small' }, 'Garmin')),

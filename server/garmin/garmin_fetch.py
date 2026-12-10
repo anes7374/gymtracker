@@ -37,6 +37,7 @@ SLEEP_KEYS = (
     "sleepTimeSeconds", "deepSleepSeconds", "lightSleepSeconds", "remSleepSeconds",
     "awakeSleepSeconds", "sleepStartTimestampLocal", "sleepEndTimestampLocal",
     "avgSleepHRV", "averageRespirationValue", "sleepScores",
+    "napTimeSeconds", "dailyNapDTOS",
 )
 HRV_KEYS = ("lastNightAvg", "weeklyAvg", "status")
 

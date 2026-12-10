@@ -1,7 +1,7 @@
 // Tests: Erholung aus Garmin-Tageswerten (Karte, Bericht, Coach, Backup).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recoveryFor, latestDay, fmtSleep, recoveryLine, coachSleep } from '../app/js/lib/recovery.js';
+import { recoveryFor, latestDay, fmtSleep, napText, recoveryLine, coachSleep } from '../app/js/lib/recovery.js';
 import { coachPayload } from '../app/js/lib/coach-data.js';
 import { dailyReportText } from '../app/js/lib/daily-report.js';
 import { createBackup, serializeBackup, parseBackup, planBackupImport } from '../app/js/lib/backup.js';
@@ -99,6 +99,19 @@ test('Backup: Garmin-Tage hin und zurück, bereinigt, beim Zusammenführen gewin
   assert.equal(planBackupImport(cur, inc, 'replace').garmin.length, 2);
   // Ältere Backups ohne Garmin bleiben gültig
   assert.deepEqual(parseBackup(JSON.stringify({ format: 'gymtracker-backup', version: 6, data: {} })).garmin, []);
+});
+
+test('Nickerchen: Text, Coach, Backup', () => {
+  const naps = { minutes: 46, list: [{ minutes: 46, start: '14:42', end: '15:28' }] };
+  assert.equal(napText(naps), 'Nickerchen 46 Min (14:42–15:28)');
+  assert.equal(napText({ minutes: 132, list: [] }), 'Nickerchen 2:12 h');
+  assert.equal(napText(null), null);
+  const c = coachSleep(recoveryFor([g('2026-12-10', { naps })], '2026-12-10'));
+  assert.equal(c.nickerchen_min, 46);
+  assert.deepEqual(c.nickerchen_zeiten, ['14:42–15:28']);
+  const dirty = g('2026-12-10', { naps: { minutes: 46, list: [{ minutes: 46, start: '<b>', end: '15:28' }, { minutes: -1 }] } });
+  const back = parseBackup(serializeBackup(createBackup({ garmin: [dirty] }))).garmin[0];
+  assert.deepEqual(back.naps, { minutes: 46, list: [{ minutes: 46, end: '15:28' }] });
 });
 
 test('Backup: Herkunft „health“ bei Gewichten bleibt erhalten', () => {

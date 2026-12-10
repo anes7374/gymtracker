@@ -20,6 +20,25 @@ function localClock(ts) {
   return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 }
 
+/** Nickerchen: Garmin liefert GMT-Zeit + Versatz in Minuten -> lokale „HH:MM“. */
+function napClock(gmt, offsetMin) {
+  if (typeof gmt !== 'string') return null;
+  const t = Date.parse(/Z$/.test(gmt) ? gmt : gmt + 'Z');
+  return Number.isFinite(t) ? localClock(t + (num(offsetMin) ?? 0) * 60000) : null;
+}
+
+function napsOf(sl) {
+  const list = (Array.isArray(sl.dailyNapDTOS) ? sl.dailyNapDTOS : []).slice(0, 6)
+    .map((n) => compact({
+      minutes: min(n?.napTimeSec),
+      start: napClock(n?.napStartTimestampGMT, n?.napStartTimeOffset),
+      end: napClock(n?.napEndTimestampGMT, n?.napEndTimeOffset),
+    }))
+    .filter((n) => n?.minutes > 0);
+  const minutes = list.length ? list.reduce((s, n) => s + n.minutes, 0) : min(sl.napTimeSeconds);
+  return minutes > 0 ? { minutes, list } : null;
+}
+
 function compact(obj) {
   const out = {};
   for (const [k, v] of Object.entries(obj)) if (v != null) out[k] = v;
@@ -46,6 +65,8 @@ export function normalizeGarminDay(input) {
     hrv: int(sl.avgSleepHRV), respiration: r1(sl.averageRespirationValue),
   }) : null;
 
+  const naps = napsOf(sl);
+
   const hrv = compact({ lastNight: int(hv.lastNightAvg), weekly: int(hv.weeklyAvg), status: str(hv.status) });
 
   const bodyBattery = compact({
@@ -55,6 +76,7 @@ export function normalizeGarminDay(input) {
   const day = {
     day: input.date,
     sleep,
+    naps,
     hrv,
     restingHr: int(st.restingHeartRate) || null,
     steps: int(st.totalSteps),
@@ -64,7 +86,7 @@ export function normalizeGarminDay(input) {
     stress: int(st.averageStressLevel) > 0 ? int(st.averageStressLevel) : null,
     bodyBattery,
   };
-  const hasData = day.sleep || day.hrv || day.restingHr || day.steps || day.bodyBattery;
+  const hasData = day.sleep || day.naps || day.hrv || day.restingHr || day.steps || day.bodyBattery;
   if (!hasData) return null;
   for (const k of Object.keys(day)) if (day[k] == null) delete day[k];
   return day;

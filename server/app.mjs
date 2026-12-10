@@ -14,7 +14,7 @@ import { COACH_DEFAULTS, localDay, payloadProblem, storePayload, freshenPayload,
 import { generateVapidKeys, cleanSubscription, sendPush } from './lib/webpush.mjs';
 import { garminAlert, unitAlert, healthChecks } from './lib/alerts.mjs';
 
-export const VERSION = '1.7.1';
+export const VERSION = '1.7.2';
 const MAX_BODY = 25 * 1024 * 1024; // Backups können ein paar MB groß werden
 
 function tokenOk(header, token) {

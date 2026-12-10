@@ -4,7 +4,7 @@
 //
 // Tageswert (vom Pi, server/lib/garmin.mjs):
 // { day:'YYYY-MM-DD', sleep:{minutes,deep,light,rem,awake,score,quality,start,end,hrv,respiration},
-//   hrv:{lastNight,weekly,status}, restingHr, steps, stepGoal, activeKcal,
+//   naps:{minutes,list:[{minutes,start,end}]}, hrv:{lastNight,weekly,status}, restingHr, steps, stepGoal, activeKcal,
 //   intensity:{moderate,vigorous}, stress, bodyBattery:{high,low,wake}, updatedAt }
 // „day“ = Tag des Aufwachens: Schlaf vom 30.11. = Nacht vom 29. auf den 30.
 
@@ -67,6 +67,14 @@ export function latestDay(days) {
   return [...(days || [])].filter((d) => d.sleep || d.restingHr).sort((a, b) => b.day.localeCompare(a.day))[0]?.day ?? null;
 }
 
+/** „Nickerchen 46 Min (14:42–15:28)“ – null, wenn keins. */
+export function napText(naps) {
+  if (!(naps?.minutes > 0)) return null;
+  const dur = naps.minutes >= 60 ? fmtSleep(naps.minutes) : `${naps.minutes} Min`;
+  const times = (naps.list || []).filter((n) => n.start && n.end).map((n) => `${n.start}–${n.end}`);
+  return `Nickerchen ${dur}${times.length ? ` (${times.join(', ')})` : ''}`;
+}
+
 /** Eine Zeile für den Tagesbericht (Text). */
 export function recoveryLine(rec) {
   if (!rec) return null;
@@ -86,7 +94,7 @@ export function coachSleep(rec) {
   const t = rec.today;
   const s = t.sleep || null;
   return {
-    hinweis: 'Schlaf = Nacht vor diesem Tag. Schritte/Stress = bisheriger Tagesstand.',
+    hinweis: 'Schlaf = Nacht vor diesem Tag. Nickerchen, Schritte, Stress = an diesem Tag (bisheriger Stand).',
     dauer_h: s ? r1(s.minutes / 60) : null,
     dauer_text: s ? fmtSleep(s.minutes) : null,
     score: s?.score ?? null,
@@ -94,6 +102,8 @@ export function coachSleep(rec) {
     eingeschlafen: s?.start ?? null,
     aufgewacht: s?.end ?? null,
     tiefschlaf_min: s?.deep ?? null, rem_min: s?.rem ?? null, wach_min: s?.awake ?? null,
+    nickerchen_min: t.naps?.minutes ?? null,
+    nickerchen_zeiten: t.naps?.list?.length ? t.naps.list.filter((n) => n.start && n.end).map((n) => `${n.start}–${n.end}`) : null,
     hrv_nacht_ms: t.hrv?.lastNight ?? s?.hrv ?? null,
     hrv_status: t.hrv?.status ? HRV_STATUS[t.hrv.status] || t.hrv.status.toLowerCase() : null,
     ruhepuls: t.restingHr ?? null,

@@ -132,6 +132,7 @@ export function coachPayload(input) {
       training: workouts.filter((w) => dayKey(w.startedAt) === k).map((w) => w.name).join(', ') || null,
       schlaf_h: garminByDay.get(k)?.sleep ? r1(garminByDay.get(k).sleep.minutes / 60) : null,
       schlaf_score: garminByDay.get(k)?.sleep?.score ?? null,
+      nickerchen_min: garminByDay.get(k)?.naps?.minutes ?? null,
       ruhepuls: garminByDay.get(k)?.restingHr ?? null,
       hrv_ms: garminByDay.get(k)?.hrv?.lastNight ?? null,
       schritte: garminByDay.get(k)?.steps ?? null,
