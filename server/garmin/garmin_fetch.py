@@ -26,7 +26,7 @@ from garminconnect import (
 
 TOKENS = os.environ.get("GARMIN_TOKENS", "/var/lib/gymgarmin/tokens")
 API = os.environ.get("GYM_API", "http://127.0.0.1:8787").rstrip("/")
-DAYS = max(1, min(14, int(os.environ.get("GARMIN_DAYS", "3"))))
+DAYS = max(1, min(31, int(os.environ.get("GARMIN_DAYS", "3"))))
 
 STATS_KEYS = (
     "totalSteps", "dailyStepGoal", "activeKilocalories", "restingHeartRate",
