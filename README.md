@@ -120,6 +120,7 @@ Ein kleiner Dienst auf einem Raspberry Pi (`server/`, ohne Abhängigkeiten, syst
 - `POST /weight` – Kurzbefehl schickt Messungen (Text „Datum;kg“ je Zeile oder JSON)
 - `GET /weights?since=` – App holt neue Messungen (beim Start und beim Zurückkehren in die App)
 - `POST /backup`, `GET /backup/latest` – automatisches Backup (höchstens alle 12 h, nur bei Änderungen; 30 werden aufgehoben)
+- Zweiter Ort: `scripts/pull-backup.ps1` holt die neueste Sicherung per SSH auf den PC (`%USERPROFILE%\GymTracker-Backups`, nicht in OneDrive, 60 werden aufgehoben). Einrichten mit `-Install` (Aufgabenplanung: täglich 21:00 + bei Anmeldung, nur im Heimnetz).
 - In der App: Mehr → Raspberry Pi (Adresse + Schlüssel; der Schlüssel liegt nur auf dem Gerät, nicht im Backup)
 - `POST /garmin`, `GET /garmin?since=` – Garmin-Tageswerte (Schlaf, Schlafscore, HRV, Ruhepuls, Body Battery, Stress, Schritte)
 
